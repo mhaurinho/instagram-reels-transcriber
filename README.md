@@ -232,6 +232,8 @@ export IG_COOKIES_FILE=cookies.json
 
 Há um modelo em `cookies.json.example`. Os arquivos reais estão no `.gitignore`. O CLI nunca registra valores de cookies — só a quantidade e os nomes.
 
+**Limites conhecidos:** em VPS, o Instagram costuma bloquear a listagem de perfis (login exigido ou erro 429) mesmo com cookies válidos, e views não vêm pelo yt-dlp. Reels avulsos por URL funcionam sem login. Passo a passo de exportação, conta secundária e solução de problemas em **[docs/COOKIES.md](docs/COOKIES.md)**.
+
 ## Frames para texto na tela
 
 Muitos Reels não têm fala. Com `--extract-frames` (e `--max-frames 4` por padrão), o `ffmpeg` salva imagens representativas e o Markdown/JSON aponta para elas. Um modelo com visão (`gpt-6-luna` e similares) consegue ler o texto na tela.

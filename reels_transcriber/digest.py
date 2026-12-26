@@ -55,7 +55,7 @@ def render_digest_markdown(records: Iterable[ReelRecord], *, generated_at: str |
         if meta.published_at:
             lines.append(f"- Publicado em: {meta.published_at}")
         lines.append(
-            f"- Views: {meta.views if meta.views is not None else 'n/d (o Instagram só informa com cookies)'}"
+            f"- Views: {meta.views if meta.views is not None else 'n/d (o yt-dlp não recebe views do Instagram)'}"
         )
         lines.append(f"- Likes: {meta.likes if meta.likes is not None else 'n/d'}")
         lines.append(f"- Comentários: {meta.comments if meta.comments is not None else 'n/d'}")
