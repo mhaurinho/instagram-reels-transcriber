@@ -1,3 +1,5 @@
+![Instagram Reels Transcriber](assets/banner.jpg)
+
 # Instagram Reels Transcriber
 
 CLI e skill open source para baixar e transcrever Reels do Instagram — um Reel, uma lista de URLs ou perfis de referência — e gerar notas em Markdown/JSON com caption, transcrição e métricas de engajamento.
