@@ -1,0 +1,48 @@
+import json
+from pathlib import Path
+
+from reels_transcriber.digest import render_digest_json, render_digest_markdown, sort_by_engagement, write_digest
+from reels_transcriber.models import ReelMetadata, ReelRecord
+
+
+def _record(shortcode: str, views: int, likes: int, author: str = "a") -> ReelRecord:
+    return ReelRecord(
+        metadata=ReelMetadata(
+            shortcode=shortcode,
+            url=f"https://www.instagram.com/reel/{shortcode}/",
+            author=author,
+            caption=f"caption {shortcode}",
+            views=views,
+            likes=likes,
+            comments=1,
+        ),
+        transcript=f"transcript {shortcode}",
+        provider="openai",
+        model="whisper-1",
+        language="pt",
+    )
+
+
+def test_digest_sorts_by_engagement():
+    low = _record("LOW111", 10, 100)
+    high = _record("HIGH22", 9000, 10)
+    ranked = sort_by_engagement([low, high])
+    assert [item.metadata.shortcode for item in ranked] == ["HIGH22", "LOW111"]
+
+
+def test_digest_markdown_and_json_include_caption_and_transcript():
+    records = [_record("HIGH22", 9000, 10, "ref")]
+    markdown = render_digest_markdown(records, generated_at="2026-12-26T12:00:00Z")
+    assert "Digest de Reels" in markdown
+    assert "@ref" in markdown
+    assert "caption HIGH22" in markdown
+    assert "transcript HIGH22" in markdown
+    payload = json.loads(render_digest_json(records, generated_at="2026-12-26T12:00:00Z"))
+    assert payload["purpose"] == "content-ideas"
+    assert payload["items"][0]["shortcode"] == "HIGH22"
+
+
+def test_write_digest_files(tmp_path: Path):
+    files = write_digest(tmp_path, [_record("HIGH22", 9000, 10)], day="2026-12-26")
+    assert Path(files["markdown"]).name == "digest-2026-12-26.md"
+    assert Path(files["json"]).is_file()

@@ -1,0 +1,29 @@
+[
+  {
+    "name": "sessionid",
+    "value": "COLE_AQUI_O_VALOR_DO_COOKIE",
+    "domain": ".instagram.com",
+    "path": "/",
+    "secure": true,
+    "httpOnly": true,
+    "expirationDate": 1893456000
+  },
+  {
+    "name": "csrftoken",
+    "value": "COLE_AQUI_O_CSRF",
+    "domain": ".instagram.com",
+    "path": "/",
+    "secure": true,
+    "httpOnly": false,
+    "expirationDate": 1893456000
+  },
+  {
+    "name": "ds_user_id",
+    "value": "COLE_AQUI_O_USER_ID",
+    "domain": ".instagram.com",
+    "path": "/",
+    "secure": true,
+    "httpOnly": false,
+    "expirationDate": 1893456000
+  }
+]

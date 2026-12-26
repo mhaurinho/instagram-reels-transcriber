@@ -1,0 +1,306 @@
+"""Orchestrate download, transcription, frame extraction, skip logic, and digests."""
+
+from __future__ import annotations
+
+import tempfile
+import time
+from dataclasses import dataclass, field
+from datetime import date
+from pathlib import Path
+from typing import Callable
+
+from .cookies import Cookie, load_cookies, resolve_cookies_path, write_netscape_file
+from .digest import write_digest
+from .download import DownloadError, download_reel_media, merge_metadata
+from .frames import FrameExtractionError, extract_frames
+from .models import ReelMetadata, ReelRecord, RunItem
+from .output import (
+    already_transcribed,
+    is_processed,
+    load_processed,
+    mark_processed,
+    reel_dir,
+    save_processed,
+    write_index,
+    write_record,
+)
+from .profile import ProfileError, list_profile_reels
+from .transcribe import TranscriptionError, transcribe_audio
+from .urls import Target, canonical_reel_url, classify_target, load_profiles_file, load_targets_file
+
+SleepFn = Callable[[float], None]
+DownloadFn = Callable[..., tuple[Path, ReelMetadata, Path]]
+TranscribeFn = Callable[..., object]
+ListProfileFn = Callable[..., list[ReelMetadata]]
+ExtractFramesFn = Callable[..., list[Path]]
+
+
+@dataclass
+class PipelineConfig:
+    output_dir: Path
+    fmt: str = "both"
+    provider: str = "auto"
+    model: str | None = None
+    language: str | None = None
+    force: bool = False
+    delay: float = 3.0
+    extract_frames: bool = False
+    max_frames: int = 4
+    cookies_path: Path | None = None
+    limit: int | None = None
+    since: date | None = None
+    write_digest_files: bool = True
+
+
+@dataclass
+class PipelineResult:
+    items: list[RunItem] = field(default_factory=list)
+    records: list[ReelRecord] = field(default_factory=list)
+    provider: str | None = None
+    digest_files: dict[str, str] = field(default_factory=dict)
+    index_path: str | None = None
+
+
+def collect_targets(
+    positional: list[str],
+    *,
+    file_path: str | None = None,
+    profile: str | None = None,
+    profiles_file: str | None = None,
+) -> list[Target]:
+    raw_items: list[str] = []
+    raw_items.extend(positional)
+    if file_path:
+        raw_items.extend(load_targets_file(file_path))
+    if profile:
+        raw_items.append(profile if profile.startswith("@") or "instagram.com" in profile else f"@{profile}")
+    if profiles_file:
+        raw_items.extend(f"@{username}" for username in load_profiles_file(profiles_file))
+
+    targets: list[Target] = []
+    seen: set[tuple[str, str]] = set()
+    for item in raw_items:
+        target = classify_target(item)
+        key = (target.kind, target.value)
+        if key in seen:
+            continue
+        seen.add(key)
+        targets.append(target)
+    return targets
+
+
+def expand_targets(
+    targets: list[Target],
+    config: PipelineConfig,
+    *,
+    cookies: list[Cookie] | None = None,
+    list_profile_fn: ListProfileFn = list_profile_reels,
+    sleep_fn: SleepFn = time.sleep,
+    log: Callable[[str], None] = print,
+) -> list[tuple[str, ReelMetadata | None]]:
+    jobs: list[tuple[str, ReelMetadata | None]] = []
+    seen_shortcodes: set[str] = set()
+    profile_seen = False
+
+    for target in targets:
+        if target.kind == "reel":
+            if target.value in seen_shortcodes:
+                continue
+            seen_shortcodes.add(target.value)
+            jobs.append((canonical_reel_url(target.value), None))
+            continue
+
+        if profile_seen and config.delay > 0:
+            sleep_fn(config.delay)
+        profile_seen = True
+        log(f"Listando Reels de @{target.value}...")
+        reels = list_profile_fn(
+            target.value,
+            limit=config.limit,
+            since=config.since,
+            cookies=cookies,
+        )
+        for metadata in reels:
+            if not metadata.shortcode or metadata.shortcode in seen_shortcodes:
+                continue
+            seen_shortcodes.add(metadata.shortcode)
+            jobs.append((metadata.url or canonical_reel_url(metadata.shortcode), metadata))
+    return jobs
+
+
+def run_pipeline(
+    targets: list[Target],
+    config: PipelineConfig,
+    *,
+    download_fn: DownloadFn = download_reel_media,
+    transcribe_fn: TranscribeFn = transcribe_audio,
+    list_profile_fn: ListProfileFn = list_profile_reels,
+    extract_frames_fn: ExtractFramesFn = extract_frames,
+    sleep_fn: SleepFn = time.sleep,
+    log: Callable[[str], None] = print,
+) -> PipelineResult:
+    cookies, netscape_cookie_file, cookie_tmpdir = _prepare_cookies(config.cookies_path)
+    result = PipelineResult()
+    processed = load_processed(config.output_dir)
+    config.output_dir.mkdir(parents=True, exist_ok=True)
+
+    try:
+        jobs = expand_targets(
+            targets,
+            config,
+            cookies=cookies,
+            list_profile_fn=list_profile_fn,
+            sleep_fn=sleep_fn,
+            log=log,
+        )
+        if not jobs:
+            log("Nenhum Reel encontrado para processar.")
+
+        for index, (url, profile_meta) in enumerate(jobs):
+            if index > 0 and config.delay > 0:
+                sleep_fn(config.delay)
+            item, record = _process_one(
+                url,
+                profile_meta,
+                config,
+                processed=processed,
+                cookies_file=netscape_cookie_file,
+                download_fn=download_fn,
+                transcribe_fn=transcribe_fn,
+                extract_frames_fn=extract_frames_fn,
+                log=log,
+            )
+            result.items.append(item)
+            if record is not None:
+                result.records.append(record)
+                result.provider = record.provider
+                mark_processed(processed, record)
+    finally:
+        if cookie_tmpdir is not None:
+            cookie_tmpdir.cleanup()
+
+    save_processed(config.output_dir, processed)
+    index_path = write_index(
+        config.output_dir,
+        result.items,
+        provider=result.provider,
+        fmt=config.fmt,
+    )
+    result.index_path = str(index_path)
+
+    should_digest = config.write_digest_files and (
+        len(result.records) > 0 or any(target.kind == "profile" for target in targets)
+    )
+    if should_digest:
+        result.digest_files = write_digest(config.output_dir, result.records)
+        log(f"Digest: {result.digest_files['markdown']}")
+    return result
+
+
+def _process_one(
+    url: str,
+    profile_meta: ReelMetadata | None,
+    config: PipelineConfig,
+    *,
+    processed: dict,
+    cookies_file: Path | None,
+    download_fn: DownloadFn,
+    transcribe_fn: TranscribeFn,
+    extract_frames_fn: ExtractFramesFn,
+    log: Callable[[str], None],
+) -> tuple[RunItem, ReelRecord | None]:
+    shortcode = profile_meta.shortcode if profile_meta else None
+    if shortcode is None:
+        from .urls import extract_shortcode
+
+        shortcode = extract_shortcode(url)
+
+    if (
+        shortcode
+        and not config.force
+        and (
+            already_transcribed(config.output_dir, shortcode, config.fmt)
+            or is_processed(processed, shortcode)
+        )
+    ):
+        log(f"Pulando {shortcode} (já transcrito). Use --force para refazer.")
+        return (
+            RunItem(
+                shortcode=shortcode,
+                url=url,
+                status="skipped",
+                author=profile_meta.author if profile_meta else None,
+            ),
+            None,
+        )
+
+    try:
+        with tempfile.TemporaryDirectory(prefix="reels-") as tmp:
+            workdir = Path(tmp)
+            audio_path, downloaded_meta, media_path = download_fn(
+                url,
+                workdir,
+                cookies_file=cookies_file,
+            )
+            metadata = merge_metadata(downloaded_meta, profile_meta)
+            transcript = transcribe_fn(
+                audio_path,
+                provider=config.provider,
+                model=config.model,
+                language=config.language,
+            )
+            frames: list[str] = []
+            if config.extract_frames:
+                frames_dir = reel_dir(config.output_dir, metadata.shortcode) / "frames"
+                extracted = extract_frames_fn(
+                    media_path,
+                    frames_dir,
+                    duration=metadata.duration,
+                    max_frames=config.max_frames,
+                )
+                frames = [str(path) for path in extracted]
+
+            record = ReelRecord(
+                metadata=metadata,
+                transcript=getattr(transcript, "text", str(transcript)),
+                provider=getattr(transcript, "provider", config.provider),
+                model=getattr(transcript, "model", config.model or ""),
+                language=getattr(transcript, "language", config.language),
+                frames=frames,
+            )
+            files = write_record(config.output_dir, record, config.fmt)
+            log(f"OK {metadata.shortcode} ({record.provider})")
+            return (
+                RunItem(
+                    shortcode=metadata.shortcode,
+                    url=metadata.url,
+                    status="ok",
+                    files=files,
+                    author=metadata.author,
+                ),
+                record,
+            )
+    except (DownloadError, TranscriptionError, ProfileError, FrameExtractionError, OSError) as exc:
+        log(f"Erro em {url}: {exc}")
+        return (
+            RunItem(
+                shortcode=shortcode,
+                url=url,
+                status="error",
+                error=str(exc),
+                author=profile_meta.author if profile_meta else None,
+            ),
+            None,
+        )
+
+
+def _prepare_cookies(
+    explicit: Path | None,
+) -> tuple[list[Cookie] | None, Path | None, tempfile.TemporaryDirectory[str] | None]:
+    path = explicit or resolve_cookies_path(None)
+    if path is None:
+        return None, None, None
+    cookies = load_cookies(path)
+    tmp = tempfile.TemporaryDirectory(prefix="reels-cookies-")
+    netscape_path = write_netscape_file(cookies, Path(tmp.name) / "cookies.txt")
+    return cookies, netscape_path, tmp
