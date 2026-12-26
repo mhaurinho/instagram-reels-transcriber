@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "instagram-reels-transcriber"
+version = "1.0.0"
+description = "CLI e skill para baixar e transcrever Reels do Instagram em Markdown/JSON com métricas."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [{ name = "instagram-reels-transcriber contributors" }]
+keywords = ["instagram", "reels", "whisper", "transcription", "cli"]
+dependencies = [
+  "yt-dlp>=2024.8.6",
+  "instaloader>=4.13",
+]
+
+[project.optional-dependencies]
+local = ["faster-whisper>=1.0.0"]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+reels-transcriber = "reels_transcriber.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/mhaurinho/instagram-reels-transcriber"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["reels_transcriber*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

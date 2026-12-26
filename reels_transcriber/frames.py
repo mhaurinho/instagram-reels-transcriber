@@ -1,0 +1,63 @@
+"""Extract representative video frames with ffmpeg for vision-capable LLMs."""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+from pathlib import Path
+
+
+class FrameExtractionError(RuntimeError):
+    """Raised when ffmpeg cannot extract frames."""
+
+
+def frame_timestamps(duration: float | None, max_frames: int) -> list[float]:
+    count = max(1, int(max_frames))
+    if duration is None or duration <= 0:
+        return [0.0]
+    if count == 1:
+        return [round(duration / 2.0, 3)]
+    # Sample interior points so we avoid black first/last frames when possible.
+    stamps = [duration * (index + 1) / (count + 1) for index in range(count)]
+    return [round(max(0.0, min(duration, stamp)), 3) for stamp in stamps]
+
+
+def extract_frames(
+    media_path: str | Path,
+    destination_dir: str | Path,
+    *,
+    duration: float | None = None,
+    max_frames: int = 4,
+) -> list[Path]:
+    source = Path(media_path)
+    dest = Path(destination_dir)
+    if not source.is_file():
+        raise FrameExtractionError(f"Mídia não encontrada para extrair frames: {source}")
+    if shutil.which("ffmpeg") is None:
+        raise FrameExtractionError("ffmpeg não encontrado. Instale com: sudo apt-get install -y ffmpeg")
+
+    dest.mkdir(parents=True, exist_ok=True)
+    written: list[Path] = []
+    for index, stamp in enumerate(frame_timestamps(duration, max_frames), start=1):
+        frame_path = dest / f"frame_{index:02d}.jpg"
+        command = [
+            "ffmpeg",
+            "-nostdin",
+            "-y",
+            "-ss",
+            f"{stamp:.3f}",
+            "-i",
+            str(source),
+            "-frames:v",
+            "1",
+            "-q:v",
+            "3",
+            str(frame_path),
+        ]
+        completed = subprocess.run(command, check=False, capture_output=True, text=True)
+        if completed.returncode != 0 or not frame_path.is_file():
+            detail = (completed.stderr or completed.stdout or "").strip().splitlines()
+            tail = detail[-1] if detail else "erro desconhecido"
+            raise FrameExtractionError(f"ffmpeg falhou ao extrair frame em {stamp:.3f}s: {tail}")
+        written.append(frame_path)
+    return written

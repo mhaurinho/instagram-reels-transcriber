@@ -1,0 +1,122 @@
+from pathlib import Path
+
+from reels_transcriber.models import ReelMetadata
+from reels_transcriber.pipeline import PipelineConfig, collect_targets, run_pipeline
+from reels_transcriber.urls import classify_target
+from tests.conftest import FakeTranscript, fake_download
+
+
+def test_collect_targets_from_profiles_file(tmp_path: Path):
+    path = tmp_path / "referencias.txt"
+    path.write_text("# refs\n@natgeo\nhttps://www.instagram.com/outro/\n", encoding="utf-8")
+    targets = collect_targets([], profiles_file=str(path))
+    assert [target.value for target in targets] == ["natgeo", "outro"]
+    assert all(target.kind == "profile" for target in targets)
+
+
+def test_pipeline_skips_existing_and_writes_digest(tmp_path: Path):
+    sleeps: list[float] = []
+    downloads: list[str] = []
+
+    def download(url, workdir, cookies_file=None):
+        downloads.append(url)
+        return fake_download(url, workdir, cookies_file)
+
+    def transcribe(audio_path, provider, model, language):
+        return FakeTranscript()
+
+    config = PipelineConfig(
+        output_dir=tmp_path,
+        fmt="both",
+        provider="openai",
+        delay=3.0,
+        force=False,
+    )
+    targets = [
+        classify_target("https://www.instagram.com/reel/FIRST111/"),
+        classify_target("https://www.instagram.com/reel/SECOND22/"),
+    ]
+    first = run_pipeline(
+        targets,
+        config,
+        download_fn=download,
+        transcribe_fn=transcribe,
+        sleep_fn=sleeps.append,
+        log=lambda *_: None,
+    )
+    assert [item.status for item in first.items] == ["ok", "ok"]
+    assert sleeps == [3.0]
+    digest_md = list(tmp_path.glob("digest-*.md"))
+    digest_json = list(tmp_path.glob("digest-*.json"))
+    assert digest_md and digest_json
+    assert (tmp_path / "processed.json").is_file()
+
+    downloads.clear()
+    sleeps.clear()
+    second = run_pipeline(
+        targets,
+        config,
+        download_fn=download,
+        transcribe_fn=transcribe,
+        sleep_fn=sleeps.append,
+        log=lambda *_: None,
+    )
+    assert [item.status for item in second.items] == ["skipped", "skipped"]
+    assert downloads == []
+
+
+def test_pipeline_extract_frames_and_profiles_delay(tmp_path: Path):
+    sleeps: list[float] = []
+    extracted: list[int] = []
+
+    def list_profile(username, limit=None, since=None, cookies=None):
+        return [
+            ReelMetadata(
+                shortcode=f"{username[:5]}111",
+                url=f"https://www.instagram.com/reel/{username[:5]}111/",
+                author=username,
+                views=10,
+                likes=1,
+            )
+        ]
+
+    def download(url, workdir, cookies_file=None):
+        return fake_download(url, workdir, cookies_file)
+
+    def transcribe(audio_path, provider, model, language):
+        return FakeTranscript(text="")
+
+    def extract(media_path, destination_dir, duration=None, max_frames=4):
+        extracted.append(max_frames)
+        dest = Path(destination_dir)
+        dest.mkdir(parents=True, exist_ok=True)
+        frame = dest / "frame_01.jpg"
+        frame.write_bytes(b"jpg")
+        return [frame]
+
+    config = PipelineConfig(
+        output_dir=tmp_path,
+        delay=2.5,
+        extract_frames=True,
+        max_frames=2,
+        limit=3,
+    )
+    targets = [classify_target("@alpha"), classify_target("@bravo")]
+    result = run_pipeline(
+        targets,
+        config,
+        download_fn=download,
+        transcribe_fn=transcribe,
+        list_profile_fn=list_profile,
+        extract_frames_fn=extract,
+        sleep_fn=sleeps.append,
+        log=lambda *_: None,
+    )
+    assert [item.status for item in result.items] == ["ok", "ok"]
+    assert extracted == [2, 2]
+    # delay between profiles, then delay between the two reels
+    assert sleeps == [2.5, 2.5]
+    record_json = next(tmp_path.glob("*/*.json"))
+    assert record_json.is_file()
+    markdown = next(tmp_path.glob("*/*.md")).read_text(encoding="utf-8")
+    assert "frame_01.jpg" in markdown

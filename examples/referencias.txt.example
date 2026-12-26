@@ -1,0 +1,7 @@
+# Perfis de referência para monitorar.
+# Um @username ou URL de perfil por linha.
+# Linhas em branco e comentários com # são ignorados.
+
+@perfil_referencia_1
+@perfil_referencia_2
+https://www.instagram.com/perfil_referencia_3/

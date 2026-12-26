@@ -1,0 +1,137 @@
+# Skill: Instagram Reels Transcriber
+
+Use esta skill quando o usuário pedir para transcrever Reels, monitorar perfis de referência no Instagram ou gerar ideias de conteúdo a partir de vídeos de terceiros.
+
+O CLI **não** usa a API oficial da Meta. Ele baixa o áudio com `yt-dlp` + `ffmpeg`, transcreve com Groq, OpenAI ou `faster-whisper`, e grava Markdown/JSON.
+
+## Quando usar
+
+- Transcrever um Reel ou Post específico
+- Rodar uma lista de URLs
+- Monitorar perfis de referência de forma incremental (só Reels novos)
+- Ler o digest e devolver ganchos, formatos e roteiros
+
+## Instalação no VPS Linux
+
+```bash
+sudo apt-get update && sudo apt-get install -y ffmpeg python3-venv git
+git clone https://github.com/mhaurinho/instagram-reels-transcriber.git
+cd instagram-reels-transcriber
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+Provedor de transcrição (escolha um):
+
+```bash
+export OPENAI_API_KEY=...          # preferido se o agente já usa OpenAI
+# ou
+export GROQ_API_KEY=...
+# ou
+pip install faster-whisper
+```
+
+Diagnóstico obrigatório antes da primeira transcrição:
+
+```bash
+python3 reels.py --doctor
+```
+
+Se `--doctor` apontar item faltando, instale exatamente o comando que ele imprimir e rode de novo.
+
+## Cookies (somente se o Instagram pedir login)
+
+1. Peça ao usuário uma **conta secundária**.
+2. Salve o export em `cookies.json` (Cookie-Editor) ou `cookies.txt` (Netscape).
+3. Nunca imprima, logue ou cole o conteúdo desses arquivos no chat.
+4. Use `--cookies cookies.json` ou `IG_COOKIES_FILE`.
+
+## Fluxos
+
+### Um Reel
+
+```bash
+python3 reels.py "https://www.instagram.com/reel/SHORTCODE/" --output-dir output --extract-frames
+```
+
+### Lista de URLs
+
+```bash
+python3 reels.py --file urls.txt --output-dir output
+```
+
+### Monitorar perfis de referência (incremental)
+
+1. Copie `examples/referencias.txt.example` para `referencias.txt`.
+2. Coloque um `@username` ou URL de perfil por linha.
+3. Rode:
+
+```bash
+python3 reels.py --profiles-file referencias.txt --limit 8 --delay 3 --extract-frames --output-dir output
+```
+
+O CLI:
+
+- percorre todos os perfis do arquivo
+- espera `--delay` segundos entre pedidos (padrão 3)
+- pula shortcodes já em `output/processed.json` ou já transcritos
+- grava `output/digest-YYYY-MM-DD.md` e `output/digest-YYYY-MM-DD.json`
+
+Na rotina seguinte, rode o **mesmo comando**. Só entram Reels novos.
+
+## Como ler a saída
+
+1. Abra o digest mais recente: `output/digest-YYYY-MM-DD.md`.
+2. Se precisar de um Reel específico, leia `output/SHORTCODE/SHORTCODE.json`.
+3. Campos úteis: `author`, `url`, `views`, `likes`, `comments`, `caption`, `transcript`, `frames`, `transcript_is_short`.
+4. Se `transcript_is_short` for verdadeiro ou a transcrição estiver vazia, leia os arquivos em `frames` com um modelo de visão (GPT-4o ou equivalente) para capturar texto na tela.
+
+Não invente métricas. Cite só o que estiver nos arquivos.
+
+## Como devolver ideias de conteúdo
+
+Para cada ideia:
+
+- **Gancho** (primeira frase / texto na tela)
+- **Formato** (talking head, lista, tutorial, texto + música, storytelling)
+- **Ângulo**
+- **Roteiro curto** (até 8 falas)
+- **CTA**
+- Referência: `@autor` + URL do Reel
+
+Ordene as ideias pelo engajamento dos Reels de referência quando fizer sentido.
+
+## Prompt copy-paste para o usuário enviar ao agente
+
+```
+Você é meu agente de conteúdo. Use a skill em SKILL.md do repositório instagram-reels-transcriber.
+
+1. No VPS Linux, clone o repositório, crie um venv, instale ffmpeg, yt-dlp, instaloader e as dependências de requirements.txt.
+2. Rode `python3 reels.py --doctor` e corrija o que faltar.
+3. Configure OPENAI_API_KEY (ou GROQ_API_KEY). Se eu for monitorar perfis, use cookies de uma conta secundária em cookies.json e nunca imprima os valores.
+4. Copie examples/referencias.txt.example para referencias.txt e preencha com os perfis que eu indicar.
+5. Rode:
+   python3 reels.py --profiles-file referencias.txt --limit 8 --delay 3 --extract-frames --output-dir output
+6. Leia o digest mais recente em output/digest-YYYY-MM-DD.md (e o JSON correspondente).
+7. Me devolva 5 ideias de conteúdo. Para cada ideia: gancho, formato, ângulo, roteiro curto (até 8 falas) e CTA.
+8. Se a transcrição estiver vazia ou curta, leia os frames do Reel com visão computacional / GPT-4o.
+9. Não invente métricas. Use só o que estiver no digest.
+10. Se eu pedir rotina, sugira um cron semanal e o comando incremental (o CLI pula Reels já transcritos).
+```
+
+## Rotina semanal
+
+```cron
+0 9 * * 1 cd /caminho/instagram-reels-transcriber && .venv/bin/python reels.py --profiles-file referencias.txt --limit 8 --delay 3 --extract-frames --output-dir output
+```
+
+Depois do cron, o agente deve ler o digest do dia e gerar as ideias.
+
+## Regras para o agente
+
+- Rode `--doctor` se algo falhar.
+- Continue o lote se um Reel falhar; reporte o erro e siga.
+- Não use `--force` a menos que o usuário peça para retranscrever.
+- Não exponha chaves, cookies ou o conteúdo de `.env`.
+- Se o download falhar por login/rate-limit, peça cookies da conta secundária.

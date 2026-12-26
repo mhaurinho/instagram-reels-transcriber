@@ -1,0 +1,3 @@
+# Uma URL de Reel ou Post por linha
+https://www.instagram.com/reel/EXEMPLOSHORTCODE/
+https://www.instagram.com/p/OUTROSHORTCODE/
