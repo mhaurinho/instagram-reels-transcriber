@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import json
 import sqlite3
 from pathlib import Path
+from typing import Iterator
 
 from .analytics import extract_mentions, score_sentiment
 from .models import ReelRecord
@@ -91,6 +93,16 @@ def open_db(db_path: str | Path) -> sqlite3.Connection:
     return conn
 
 
+@contextmanager
+def connect_db(db_path: str | Path) -> Iterator[sqlite3.Connection]:
+    """Abre conexão SQLite garantindo fechamento do handle (crítico no Windows)."""
+    conn = open_db(db_path)
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
 def _norm_handle(value: str | None) -> str | None:
     if not value:
         return None
@@ -110,7 +122,7 @@ def save_record_to_db(db_path: str | Path, record: ReelRecord) -> None:
         or extract_mentions(f"{meta.caption or ''}\n{record.transcript or ''}")
     )
 
-    with open_db(db_path) as conn:
+    with connect_db(db_path) as conn:
         conn.execute(
             """
             INSERT INTO reels (

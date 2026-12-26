@@ -312,9 +312,10 @@ python3 reels.py --version
 ```bash
 pip install pytest
 pytest
+python3 scripts/eval_synthetic.py --check
 ```
 
-Os testes não precisam de credenciais do Instagram nem de chaves reais: URLs, cookies, digest, skip incremental e provedores são mockados.
+Os testes não precisam de credenciais do Instagram nem de chaves reais: URLs, cookies, digest, skip incremental e provedores são mockados. O benchmark sintético (F1 de sentimento/perguntas, stopwords PT/EN/AR, outliers MAD, SNA e vídeo sintético via `ffmpeg`) está documentado em **[docs/BENCHMARKS.md](docs/BENCHMARKS.md)**.
 
 ## Licença
 

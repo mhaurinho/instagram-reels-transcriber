@@ -76,6 +76,7 @@ class PipelineResult:
     index_path: str | None = None
     db_path: str | None = None
     sna_files: dict[str, str] = field(default_factory=dict)
+    run_metrics: dict[str, object] = field(default_factory=dict)
 
 
 def collect_targets(
@@ -175,6 +176,7 @@ def run_pipeline(
     log: Callable[[str], None] = print,
 ) -> PipelineResult:
     cookies, netscape_cookie_file, cookie_tmpdir = _prepare_cookies(config.cookies_path)
+    started_at = time.monotonic()
     result = PipelineResult()
     processed = load_processed(config.output_dir)
     config.output_dir.mkdir(parents=True, exist_ok=True)
@@ -228,11 +230,14 @@ def run_pipeline(
             cookie_tmpdir.cleanup()
 
     save_processed(config.output_dir, processed)
+    elapsed_sec = round(max(0.0, time.monotonic() - started_at), 2)
+    result.run_metrics = _build_run_metrics(result, config, elapsed_sec)
     index_path = write_index(
         config.output_dir,
         result.items,
         provider=result.provider,
         fmt=config.fmt,
+        run_metrics=result.run_metrics,
     )
     result.index_path = str(index_path)
 
@@ -416,6 +421,47 @@ def _process_one(
             ),
             None,
         )
+
+
+def _build_run_metrics(
+    result: PipelineResult,
+    config: PipelineConfig,
+    elapsed_sec: float,
+) -> dict[str, object]:
+    ok_records = result.records
+    n_ok = len(ok_records)
+    attempted = sum(1 for item in result.items if item.status in {"ok", "error"})
+    pacing_ok = sum(1 for r in ok_records if (r.analytics or {}).get("media", {}).get("scene_cuts") is not None)
+    frames_ok = sum(1 for r in ok_records if r.frames)
+    comments_ok = sum(1 for r in ok_records if not r.comments_error and (r.comments or config.fetch_comments))
+    comments_err = sum(1 for r in ok_records if r.comments_error)
+    llm_ok = sum(1 for r in ok_records if (r.analytics or {}).get("llm"))
+    llm_err = sum(1 for r in ok_records if (r.analytics or {}).get("llm_error"))
+
+    def _rate(num: int, den: int) -> float | None:
+        return round(num / den, 4) if den > 0 else None
+
+    return {
+        "duration_sec_total": elapsed_sec,
+        "avg_sec_per_reel": round(elapsed_sec / attempted, 2) if attempted > 0 else None,
+        "reels_attempted": attempted,
+        "reels_ok": n_ok,
+        "pacing_ok": pacing_ok,
+        "frames_requested": config.extract_frames,
+        "frames_ok": frames_ok if config.extract_frames else 0,
+        "comments_requested": config.fetch_comments,
+        "comments_ok": comments_ok if config.fetch_comments else 0,
+        "comments_errors": comments_err if config.fetch_comments else 0,
+        "llm_requested": config.analyze_llm,
+        "llm_ok": llm_ok if config.analyze_llm else 0,
+        "llm_errors": llm_err if config.analyze_llm else 0,
+        "stage_success_rates": {
+            "pipeline_ok": _rate(n_ok, attempted),
+            "frames_ok": _rate(frames_ok, n_ok) if config.extract_frames else None,
+            "comments_ok": _rate(comments_ok, n_ok) if config.fetch_comments else None,
+            "llm_ok": _rate(llm_ok, n_ok) if config.analyze_llm else None,
+        },
+    }
 
 
 def _display_frame_path(path: Path, output_dir: Path) -> str:

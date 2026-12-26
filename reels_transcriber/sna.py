@@ -13,7 +13,7 @@ from typing import Any
 from .analytics import tokenize
 from .models import utc_now_iso
 from .stats import compute_pagerank, compute_tfidf_terms, robust_outlier_scores
-from .store import open_db
+from .store import connect_db
 
 
 def _parse_iso(stamp: str | None) -> datetime | None:
@@ -29,7 +29,7 @@ def _parse_iso(stamp: str | None) -> datetime | None:
 
 
 def compute_sna_report(db_path: str | Path, *, top_n: int = 15) -> dict[str, Any]:
-    with open_db(db_path) as conn:
+    with connect_db(db_path) as conn:
         reels_rows = list(
             conn.execute("SELECT shortcode, author, url, caption, transcript, hashtags_json FROM reels")
         )
@@ -309,7 +309,7 @@ def export_sna(db_path: str | Path, output_dir: str | Path, *, top_n: int = 15) 
     json_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     md_path.write_text(render_sna_markdown(report), encoding="utf-8")
 
-    with open_db(db_path) as conn:
+    with connect_db(db_path) as conn:
         rows = conn.execute(
             "SELECT source, target, kind, weight, shortcode, captured_at FROM edges ORDER BY id ASC"
         )
