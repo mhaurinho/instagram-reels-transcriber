@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 from reels_transcriber.models import ReelMetadata
@@ -160,3 +161,97 @@ def test_frame_failure_keeps_transcript(tmp_path: Path):
     )
     assert [item.status for item in result.items] == ["ok"]
     assert result.records[0].frames == []
+
+
+def test_pipeline_fills_duration_from_ffprobe_when_missing(tmp_path: Path, monkeypatch):
+    probed_paths: list[Path] = []
+
+    def download(url, workdir, cookies_file=None):
+        audio, metadata, media = fake_download(url, workdir, cookies_file)
+        metadata.duration = None
+        return audio, metadata, media
+
+    def transcribe(audio_path, provider, model, language):
+        return FakeTranscript()
+
+    def fake_probe(media_path):
+        probed_paths.append(Path(media_path))
+        return 7.3333
+
+    monkeypatch.setattr("reels_transcriber.pipeline.probe_duration", fake_probe)
+
+    config = PipelineConfig(
+        output_dir=tmp_path,
+        fmt="both",
+        provider="openai",
+        delay=0,
+        extract_frames=False,
+    )
+    result = run_pipeline(
+        [classify_target("https://www.instagram.com/reel/NODUR01/")],
+        config,
+        download_fn=download,
+        transcribe_fn=transcribe,
+        sleep_fn=lambda s: None,
+        log=lambda *_: None,
+    )
+
+    assert [item.status for item in result.items] == ["ok"]
+    assert probed_paths and probed_paths[0].name == "video.mp4"
+    assert result.records[0].metadata.duration == 7.33
+
+    record_json = json.loads((tmp_path / "NODUR01" / "NODUR01.json").read_text(encoding="utf-8"))
+    assert record_json["duration"] == 7.33
+    markdown = (tmp_path / "NODUR01" / "NODUR01.md").read_text(encoding="utf-8")
+    assert "duration: 7.33" in markdown
+    digest_md = next(tmp_path.glob("digest-*.md")).read_text(encoding="utf-8")
+    assert "Duração: 7.3s" in digest_md
+    digest_json = json.loads(next(tmp_path.glob("digest-*.json")).read_text(encoding="utf-8"))
+    assert digest_json["items"][0]["duration"] == 7.33
+
+
+def test_pipeline_fills_non_positive_duration_from_ffprobe(tmp_path: Path, monkeypatch):
+    def download(url, workdir, cookies_file=None):
+        audio, metadata, media = fake_download(url, workdir, cookies_file)
+        metadata.duration = 0
+        return audio, metadata, media
+
+    def transcribe(audio_path, provider, model, language):
+        return FakeTranscript()
+
+    monkeypatch.setattr("reels_transcriber.pipeline.probe_duration", lambda media_path: 4.567)
+
+    config = PipelineConfig(output_dir=tmp_path, fmt="json", provider="openai", delay=0)
+    result = run_pipeline(
+        [classify_target("https://www.instagram.com/reel/ZERODUR/")],
+        config,
+        download_fn=download,
+        transcribe_fn=transcribe,
+        sleep_fn=lambda s: None,
+        log=lambda *_: None,
+    )
+    assert result.records[0].metadata.duration == 4.57
+
+
+def test_pipeline_keeps_downloader_duration(tmp_path: Path, monkeypatch):
+    calls = []
+
+    def transcribe(audio_path, provider, model, language):
+        return FakeTranscript()
+
+    def fake_probe(media_path):
+        calls.append(media_path)
+        return 99.0
+
+    monkeypatch.setattr("reels_transcriber.pipeline.probe_duration", fake_probe)
+    config = PipelineConfig(output_dir=tmp_path, fmt="json", provider="openai", delay=0)
+    result = run_pipeline(
+        [classify_target("https://www.instagram.com/reel/HASDUR1/")],
+        config,
+        download_fn=fake_download,
+        transcribe_fn=transcribe,
+        sleep_fn=lambda s: None,
+        log=lambda *_: None,
+    )
+    assert calls == []
+    assert result.records[0].metadata.duration == 12.0

@@ -12,7 +12,7 @@ from typing import Callable
 from .cookies import Cookie, load_cookies, resolve_cookies_path, write_netscape_file
 from .digest import write_digest
 from .download import DownloadError, download_reel_media, merge_metadata
-from .frames import FrameExtractionError, extract_frames
+from .frames import FrameExtractionError, extract_frames, probe_duration
 from .models import ReelMetadata, ReelRecord, RunItem
 from .output import (
     already_transcribed,
@@ -262,6 +262,7 @@ def _process_one(
                 cookies_file=cookies_file,
             )
             metadata = merge_metadata(downloaded_meta, profile_meta)
+            _fill_duration_from_media(metadata, media_path)
             transcript = transcribe_fn(
                 audio_path,
                 provider=config.provider,
@@ -315,6 +316,15 @@ def _process_one(
             ),
             None,
         )
+
+
+def _fill_duration_from_media(metadata: ReelMetadata, media_path: Path) -> None:
+    """Preenche metadata.duration com ffprobe quando o Instagram/yt-dlp não informa."""
+    if metadata.duration is not None and metadata.duration > 0:
+        return
+    probed = probe_duration(media_path)
+    if probed is not None:
+        metadata.duration = round(probed, 2)
 
 
 def _prepare_cookies(
