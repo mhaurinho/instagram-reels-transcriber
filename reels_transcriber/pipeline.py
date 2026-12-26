@@ -26,7 +26,7 @@ from .output import (
     write_index,
     write_record,
 )
-from .profile import ProfileError, list_profile_reels
+from .profile import ProfileError, create_instaloader, list_profile_reels
 from .transcribe import TranscriptionError, transcribe_audio
 from .urls import Target, canonical_reel_url, classify_target, load_profiles_file, load_targets_file
 
@@ -168,6 +168,12 @@ def run_pipeline(
     result = PipelineResult()
     processed = load_processed(config.output_dir)
     config.output_dir.mkdir(parents=True, exist_ok=True)
+    comments_loader = None
+    if config.fetch_comments and cookies and fetch_comments_fn is fetch_reel_comments:
+        try:
+            comments_loader = create_instaloader(cookies)
+        except Exception as exc:
+            log(f"Aviso: falha ao inicializar sessão autenticada do instaloader ({exc})")
 
     try:
         profile_errors: list[RunItem] = []
@@ -194,6 +200,7 @@ def run_pipeline(
                 processed=processed,
                 cookies_file=netscape_cookie_file,
                 cookies=cookies,
+                comments_loader=comments_loader,
                 download_fn=download_fn,
                 transcribe_fn=transcribe_fn,
                 extract_frames_fn=extract_frames_fn,
@@ -236,6 +243,7 @@ def _process_one(
     processed: dict,
     cookies_file: Path | None,
     cookies: list[Cookie] | None,
+    comments_loader: object | None = None,
     download_fn: DownloadFn,
     transcribe_fn: TranscribeFn,
     extract_frames_fn: ExtractFramesFn,
@@ -284,6 +292,7 @@ def _process_one(
                 model=config.model,
                 language=config.language,
             )
+            frame_paths: list[Path] = []
             frames: list[str] = []
             if config.extract_frames:
                 frames_dir = reel_dir(config.output_dir, metadata.shortcode) / "frames"
@@ -294,7 +303,8 @@ def _process_one(
                         duration=metadata.duration,
                         max_frames=config.max_frames,
                     )
-                    frames = [str(path) for path in extracted]
+                    frame_paths = [Path(path) for path in extracted]
+                    frames = [_display_frame_path(path, config.output_dir) for path in frame_paths]
                 except FrameExtractionError as exc:
                     # Frames são um extra: não perder a transcrição por causa deles.
                     log(f"Aviso em {url}: frames não extraídos ({exc})")
@@ -303,13 +313,13 @@ def _process_one(
             comments_error: str | None = None
             if config.fetch_comments:
                 try:
-                    comments = list(
-                        fetch_comments_fn(
-                            metadata.shortcode,
-                            max_comments=config.max_comments,
-                            cookies=cookies,
-                        )
-                    )
+                    comment_kwargs: dict[str, object] = {
+                        "max_comments": config.max_comments,
+                        "cookies": cookies,
+                    }
+                    if comments_loader is not None and fetch_comments_fn is fetch_reel_comments:
+                        comment_kwargs["loader"] = comments_loader
+                    comments = list(fetch_comments_fn(metadata.shortcode, **comment_kwargs))
                 except Exception as exc:
                     # Comentários são um extra: login/rate-limit não pode derrubar o Reel.
                     comments_error = str(exc) if str(exc) else CommentsError.__name__
@@ -322,7 +332,7 @@ def _process_one(
                     transcript=transcript_text,
                     comments=comments,
                     analyze_llm=config.analyze_llm,
-                    frames=frames,
+                    frames=[str(path) for path in frame_paths],
                 )
             except Exception as exc:
                 analytics = {"llm_error": str(exc)}
@@ -363,6 +373,19 @@ def _process_one(
             ),
             None,
         )
+
+
+def _display_frame_path(path: Path, output_dir: Path) -> str:
+    if not output_dir.is_absolute():
+        try:
+            rel = path.resolve().relative_to(output_dir.resolve())
+            return (output_dir / rel).as_posix()
+        except (ValueError, OSError):
+            pass
+    try:
+        return path.resolve().relative_to(output_dir.resolve()).as_posix()
+    except (ValueError, OSError):
+        return path.as_posix()
 
 
 def _fill_duration_from_media(metadata: ReelMetadata, media_path: Path) -> None:

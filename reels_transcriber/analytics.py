@@ -1,4 +1,4 @@
-"""Lightweight PT-BR/EN text mining and lexicon sentiment for creative analysis."""
+"""Lightweight PT-BR/EN text mining, lexicon sentiment, and optional multimodal LLM summary."""
 
 from __future__ import annotations
 
@@ -15,30 +15,54 @@ from .models import ReelComment
 
 URL_RE = re.compile(r"https?://\S+|www\.\S+", re.IGNORECASE)
 HASHTAG_RE = re.compile(r"#([\wÀ-ÿ]+)", re.UNICODE)
+MENTION_RE = re.compile(r"@[A-Za-z0-9._]+", re.UNICODE)
+SEGMENT_SPLIT_RE = re.compile(r"[.,!?;:\n\r()\[\]{}\"“”]+")
 TOKEN_RE = re.compile(r"[A-Za-zÀ-ÿ]{2,}", re.UNICODE)
+SENTIMENT_TOKEN_RE = re.compile(r"[A-Za-zÀ-ÿ]+(?:'[A-Za-zÀ-ÿ]+)?", re.UNICODE)
+CLAUSE_SPLIT_RE = re.compile(r"[.!?;:\n\r]+")
+GREETING_RE = re.compile(
+    r"\b(?:bom\s+dia|boa\s+tarde|boa\s+noite|good\s+morning|good\s+afternoon|good\s+evening)\b",
+    re.IGNORECASE,
+)
 
 STOPWORDS = {
     # PT-BR
-    "a", "ao", "aos", "aquela", "aquele", "aquilo", "as", "até", "com", "como",
-    "da", "das", "de", "dela", "dele", "depois", "do", "dos", "e", "ela", "elas",
-    "ele", "eles", "em", "entre", "era", "essa", "esse", "esta", "este", "eu",
-    "foi", "for", "há", "isso", "isto", "já", "lhe", "mais", "mas", "me", "mesmo",
-    "meu", "minha", "muito", "na", "não", "nas", "nem", "no", "nos", "nós", "nossa",
-    "nosso", "num", "numa", "o", "os", "ou", "para", "pela", "pelo", "por", "pra",
-    "pro", "qual", "quando", "que", "quem", "se", "sem", "ser", "seu", "sua", "são",
-    "também", "te", "tem", "tinha", "toda", "todo", "tu", "tua", "teu", "um", "uma",
-    "você", "vocês", "vos", "à", "às", "é", "só", "vai", "vou", "tá", "ta", "pra",
-    "porque", "porquê", "sobre", "ainda", "aqui", "ali", "lá", "muito", "muita",
-    "tô", "to", "né", "ne", "pode", "fazer", "coisa", "gente", "agora", "sempre",
-    "então", "entao", "assim", "antes",
+    "a", "ao", "aos", "aquela", "aquele", "aquilo", "as", "até", "ate", "agora",
+    "ai", "aí", "ainda", "ali", "antes", "aqui", "assim", "bem", "cada", "coisa",
+    "com", "como", "da", "das", "de", "dela", "dele", "depois", "dessa", "desse",
+    "desta", "deste", "dia", "disso", "do", "dos", "e", "eh", "ela", "elas",
+    "ele", "eles", "em", "então", "entao", "entre", "era", "essa", "esse", "esta",
+    "está", "estão", "estao", "estou", "este", "eu", "faz", "fazer", "foi",
+    "for", "gente", "ha", "há", "hoje", "isso", "isto", "ja", "já", "kk", "kkk",
+    "kkkk", "la", "lá", "lhe", "mais", "mas", "me", "mesma", "mesmo", "meu",
+    "minha", "muita", "muitas", "muito", "muitos", "na", "nada", "nao", "não",
+    "nas", "ne", "né", "nem", "nessa", "nesse", "nesta", "neste", "nisso",
+    "no", "nos", "nossa", "nosso", "nós", "num", "numa", "o", "oi", "ola",
+    "olá", "onde", "os", "ou", "outra", "outras", "outro", "outros", "para",
+    "pela", "pelas", "pelo", "pelos", "pode", "por", "porque", "porquê", "pq",
+    "pra", "pro", "quais", "qual", "quando", "quanta", "quantas", "quanto",
+    "quantos", "que", "quem", "quer", "quero", "rs", "rsrs", "sao", "são",
+    "se", "sem", "sempre", "ser", "seu", "sim", "sobre", "so", "só", "sua",
+    "tá", "ta", "tambem", "também", "tão", "tao", "tb", "tbm", "te", "tem",
+    "tenho", "ter", "teu", "tinha", "tipo", "to", "tô", "toda", "todas", "todo",
+    "todos", "tu", "tua", "tudo", "um", "uma", "vai", "vc", "vcs", "vez", "você",
+    "vocês", "voce", "voces", "vos", "vou", "à", "às", "é", "haha", "hahaha",
     # EN
-    "the", "and", "for", "are", "but", "not", "you", "your", "with", "this", "that",
-    "from", "they", "them", "their", "was", "were", "have", "has", "had", "will",
-    "would", "can", "could", "should", "about", "into", "than", "then", "just",
-    "our", "out", "all", "any", "been", "being", "its", "it's", "i'm", "don't",
-    "what", "when", "where", "who", "why", "how", "too", "very", "also", "only",
-    "she", "his", "her", "like", "much", "more", "really", "over", "some",
-    "here", "there", "make", "made", "even", "still", "back", "know",
+    "the", "and", "for", "are", "but", "not", "you", "your", "with", "this",
+    "that", "from", "they", "them", "their", "was", "were", "have", "has",
+    "had", "will", "would", "can", "could", "should", "about", "into", "than",
+    "then", "just", "our", "out", "all", "any", "been", "being", "its", "it",
+    "is", "am", "be", "in", "on", "at", "to", "of", "as", "by", "or", "an",
+    "if", "so", "do", "does", "did", "no", "up", "my", "me", "we", "he",
+    "she", "his", "her", "us", "go", "got", "get", "now", "here", "there",
+    "some", "like", "one", "more", "much", "really", "over", "make", "made",
+    "even", "still", "back", "know", "what", "when", "where", "who", "why",
+    "how", "too", "very", "also", "only", "don", "doesn", "didn", "isn",
+    "wasn", "aren", "won", "cant", "dont", "doesnt", "didnt", "isnt", "wasnt",
+    "arent", "wont", "re", "ll", "ve", "im", "thats", "youre", "theyre",
+    "it's", "i'm", "don't", "can't", "won't", "doesn't", "didn't", "isn't",
+    "aren't", "wasn't", "weren't", "you're", "they're", "we're", "that's",
+    "there's", "she's", "he's",
 }
 
 CTA_PATTERNS = (
@@ -54,57 +78,88 @@ CTA_PATTERNS = (
     "chama",
     "chama no",
     "salva",
+    "salve",
     "save",
     "compartilha",
+    "compartilhe",
     "share",
     "segue",
     "follow",
     "clica",
+    "clique",
     "click",
 )
 
-QUESTION_MARKERS = (
-    "como",
-    "quanto",
-    "quanta",
-    "onde",
-    "qual",
-    "quais",
-    "quando",
-    "porque",
-    "por que",
-    "how",
-    "what",
-    "where",
-    "when",
-    "why",
-    "price",
-    "preço",
-    "preco",
+QUESTION_START_RE = re.compile(
+    r"^(?:quanto|quanta|quantos|quantas|onde|aonde|qual|quais|por\s+que|"
+    r"como\s+(?:faz|faço|faco|funciona|posso|eu|usar|acesso|acessar|conseguir|comprar|instalar|começo|comeco|saber|que\s+faz)|"
+    r"quando\s+(?:vai|sai|abre|chega|posso|começa|comeca|termina|volta)|"
+    r"how\s+(?:much|many|do|does|did|can|could|to|is|are|was|were)|"
+    r"what\s+(?:is|are|was|were|do|does|did|will|can|should|price|cost|about|time)|"
+    r"where\s+(?:is|are|can|do|does|did|to)|"
+    r"when\s+(?:is|are|was|were|do|does|did|will|can|should)|"
+    r"why\s+(?:is|are|was|were|do|does|did|can|not|don't|doesn't)|"
+    r"which\s+(?:is|are|one|do|does|did)|"
+    r"is\s+there|are\s+there|do\s+you|does\s+it|can\s+i|can\s+you|are\s+they)\b",
+    re.IGNORECASE,
 )
 
-NEGATIONS = {"não", "nao", "nunca", "jamais", "nem", "not", "never", "no", "n't"}
+EXCLAMATION_FALSE_QUESTION_RE = re.compile(
+    r"^(?:what\s+a\b|how\s+(?:cute|sweet|cool|nice|amazing|awesome|adorable|lovely|great|good|bad)\b|"
+    r"como\s+(?:sempre|eu\s+amo|eu\s+gosto|é\s+bom|e\s+bom|ficou)\b)",
+    re.IGNORECASE,
+)
+
+NEGATIONS = {
+    "não", "nao", "nunca", "jamais", "nem", "sem", "nenhum", "nenhuma", "tampouco",
+    "not", "never", "no", "none", "without", "n't",
+    "don't", "dont", "doesn't", "doesnt", "didn't", "didnt",
+    "can't", "cant", "won't", "wont", "isn't", "isnt",
+    "aren't", "arent", "wasn't", "wasnt", "weren't", "werent",
+}
+
+NEGATION_WINDOW = 3
 
 POSITIVE_WORDS = {
-    "bom", "boa", "ótimo", "otimo", "ótima", "otima", "excelente", "incrível",
-    "incrivel", "amei", "amo", "amor", "top", "perfeito", "perfeita", "lindo",
-    "linda", "maravilhoso", "maravilhosa", "show", "sucesso", "feliz", "melhor",
-    "recomendo", "útil", "util", "obrigado", "obrigada", "parabéns", "parabens",
-    "brabo", "braba", "sensacional", "massa", "fera",
-    "good", "great", "love", "loved", "amazing", "awesome", "perfect", "best",
-    "excellent", "happy", "nice", "cool", "helpful", "thanks", "thank", "fire",
+    "bom", "boa", "ótimo", "otimo", "ótima", "otima", "ótimos", "otimos", "ótimas",
+    "otimas", "excelente", "excelentes", "incrível", "incrivel", "amei", "amo",
+    "amor", "adorei", "adoro", "gostei", "curti", "salvei", "top", "perfeito",
+    "perfeita", "lindo", "linda", "maravilhoso", "maravilhosa", "show", "sucesso",
+    "feliz", "melhor", "recomendo", "útil", "util", "obrigado", "obrigada",
+    "parabéns", "parabens", "brabo", "braba", "fera", "genial", "sensacional",
+    "fantástico", "fantastico", "massa", "maneiro", "funciona", "funcionou",
+    "entendeu",
+    "good", "great", "love", "loved", "adore", "amazing", "awesome", "perfect",
+    "best", "excellent", "happy", "nice", "cool", "helpful", "thanks", "thank",
+    "cute", "cuter", "cutest", "adorable", "delightful", "beautiful", "sweet",
+    "lovely", "wonderful", "work", "works", "fire",
 }
 
 NEGATIVE_WORDS = {
-    "ruim", "péssimo", "pessimo", "horrível", "horrivel", "odeio", "ódio", "odio",
-    "lixo", "fraco", "fraca", "triste", "raiva", "caro", "golpe", "mentira",
-    "fake", "pior", "nunca", "problema", "erro", "horrivel", "decepção",
-    "decepcao", "fraude", "enganacao", "enganação",
-    "bad", "worst", "hate", "terrible", "awful", "poor", "scam",
-    "ugly", "boring", "disappointed", "disappointing", "expensive",
+    "ruim", "péssimo", "pessimo", "péssima", "pessima", "horrível", "horrivel",
+    "odeio", "ódio", "odio", "lixo", "fraco", "fraca", "triste", "raiva", "caro",
+    "golpe", "fraude", "enganacao", "enganação", "mentira", "fake", "pior",
+    "problema", "problemas", "erro", "decepção", "decepcao", "travado", "travando",
+    "excluída", "excluida", "cancelou", "cancelar", "loucura", "desgraça",
+    "desgraca", "atrasado",
+    "bug", "crash", "broken", "bad", "worst", "hate", "terrible", "awful", "poor",
+    "scam", "ugly", "boring", "disappointed", "disappointing", "expensive",
 }
 
-POSITIVE_EMOJIS = {"😍", "❤️", "❤", "🔥", "👍", "😊", "🥰", "😁", "👏", "💯", "✨", "🙌", "😘"}
+NEGATIVE_PHRASES = (
+    "não abre",
+    "nao abre",
+    "não carrega",
+    "nao carrega",
+    "não deixam",
+    "nao deixam",
+    "não vale a pena",
+    "nao vale a pena",
+    "sem minha permissão",
+    "sem minha permissao",
+)
+
+POSITIVE_EMOJIS = {"😍", "❤", "🔥", "👍", "😊", "🥰", "😁", "👏", "💯", "✨", "🙌", "😘"}
 NEGATIVE_EMOJIS = {"😡", "👎", "😢", "😭", "💔", "😠", "🤮", "😒", "😞", "😤"}
 
 OPENAI_CHAT_URL = "https://api.openai.com/v1/chat/completions"
@@ -113,6 +168,7 @@ DEFAULT_OPENAI_CHAT_MODEL = "gpt-6-luna"
 DEFAULT_GROQ_CHAT_MODEL = "llama-3.1-8b-instant"
 MAX_VISION_FRAMES = 4
 VISION_FRAME_SUFFIXES = {".jpg", ".jpeg"}
+MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
 
 def analyze_creative(
@@ -122,15 +178,19 @@ def analyze_creative(
     comments: Iterable[ReelComment] | None = None,
     analyze_llm: bool = False,
     llm_fn=None,
-    frames: Iterable[str] | None = None,
+    frames: Iterable[str | Path] | None = None,
 ) -> dict[str, Any]:
     comment_list = list(comments or [])
-    content_text = "\n".join(part for part in (caption or "", transcript or "") if part)
+    frame_list = [Path(frame) for frame in (frames or [])]
+    content_parts = [part for part in (caption or "", transcript or "") if part]
+    content_text = "\n".join(content_parts)
     comment_texts = [comment.text for comment in comment_list if comment.text]
-    combined = "\n".join(part for part in (content_text, *comment_texts) if part)
 
-    content_mining = mine_text(content_text)
-    comment_mining = mine_text("\n".join(comment_texts)) if comment_texts else None
+    content_mining = mine_segments(content_parts)
+    comment_mining = mine_segments(comment_texts) if comment_texts else None
+    all_mining = (
+        mine_segments(content_parts + comment_texts) if comment_texts else content_mining
+    )
     questions = extract_audience_questions(comment_list)
     content_sentiment = score_sentiment(content_text)
     comment_items = [
@@ -146,18 +206,15 @@ def analyze_creative(
     overall_source = comment_items if comment_items else (
         [content_sentiment] if content_text.strip() else []
     )
+    comment_ctas = detect_cta_triggers("\n".join(comment_texts)) if comment_texts else []
 
     payload: dict[str, Any] = {
-        "keywords": content_mining["keywords"] if not comment_mining else _merge_ranked(
-            content_mining["keywords"], comment_mining["keywords"]
-        ),
-        "bigrams": content_mining["bigrams"] if not comment_mining else _merge_ranked(
-            content_mining["bigrams"], comment_mining["bigrams"]
-        ),
-        "hashtags": _unique(content_mining["hashtags"] + (comment_mining["hashtags"] if comment_mining else [])),
-        "cta_triggers": _unique(
-            detect_cta_triggers(content_text) + detect_cta_triggers("\n".join(comment_texts))
-        ),
+        "keywords": all_mining["keywords"],
+        "bigrams": all_mining["bigrams"],
+        "hashtags": all_mining["hashtags"],
+        # CTAs do criativo vêm só de caption + transcript; menções em comentários ficam separadas.
+        "cta_triggers": content_mining["cta_triggers"],
+        "comment_cta_mentions": comment_ctas,
         "content": content_mining,
         "comments": comment_mining,
         "audience_questions": questions,
@@ -176,7 +233,7 @@ def analyze_creative(
                 transcript=transcript or "",
                 comments=comment_list,
                 analytics=payload,
-                frames=list(frames or []),
+                frames=[str(frame) for frame in frame_list],
             )
         except Exception as exc:  # LLM is optional: never fail the Reel
             payload["llm_error"] = str(exc)
@@ -184,28 +241,59 @@ def analyze_creative(
 
 
 def mine_text(text: str, *, top_n: int = 10) -> dict[str, Any]:
-    cleaned = URL_RE.sub(" ", text or "")
-    hashtags = _unique(f"#{tag.lower()}" for tag in HASHTAG_RE.findall(cleaned))
-    tokens = tokenize(cleaned)
-    keywords = Counter(tokens).most_common(top_n)
-    bigrams = Counter(
-        f"{left} {right}" for left, right in zip(tokens, tokens[1:])
-    ).most_common(top_n)
+    return mine_segments([text or ""], top_n=top_n)
+
+
+def mine_segments(texts: Iterable[str], *, top_n: int = 10) -> dict[str, Any]:
+    raw_list = [str(text or "") for text in texts if str(text or "").strip()]
+    hashtags = _unique(
+        f"#{tag.lower()}" for text in raw_list for tag in HASHTAG_RE.findall(URL_RE.sub(" ", text))
+    )
+    token_counter: Counter[str] = Counter()
+    bigram_counter: Counter[str] = Counter()
+    for text in raw_list:
+        for segment_tokens in _tokenize_segments(text):
+            token_counter.update(segment_tokens)
+            for left, right in zip(segment_tokens, segment_tokens[1:]):
+                bigram_counter[f"{left} {right}"] += 1
     return {
-        "keywords": [{"term": term, "count": count} for term, count in keywords],
-        "bigrams": [{"term": term, "count": count} for term, count in bigrams],
+        "keywords": [{"term": term, "count": count} for term, count in token_counter.most_common(top_n)],
+        "bigrams": [{"term": term, "count": count} for term, count in bigram_counter.most_common(top_n)],
         "hashtags": hashtags,
-        "cta_triggers": detect_cta_triggers(text or ""),
+        "cta_triggers": detect_cta_triggers("\n".join(raw_list)),
     }
 
 
 def tokenize(text: str) -> list[str]:
     tokens: list[str] = []
-    for raw in TOKEN_RE.findall(URL_RE.sub(" ", text or "").lower()):
-        if raw in STOPWORDS or raw.startswith("http"):
-            continue
-        tokens.append(raw)
+    for segment_tokens in _tokenize_segments(text):
+        tokens.extend(segment_tokens)
     return tokens
+
+
+def _tokenize_segments(text: str) -> list[list[str]]:
+    normalized = _normalize_text(text)
+    cleaned = URL_RE.sub(" . ", normalized)
+    cleaned = HASHTAG_RE.sub(" . ", cleaned)
+    cleaned = MENTION_RE.sub(" . ", cleaned)
+    segments: list[list[str]] = []
+    for segment in SEGMENT_SPLIT_RE.split(cleaned.lower()):
+        seg_tokens = [
+            raw
+            for raw in TOKEN_RE.findall(segment)
+            if raw not in STOPWORDS and not raw.startswith("http")
+        ]
+        if seg_tokens:
+            segments.append(seg_tokens)
+    return segments
+
+
+def _normalize_text(text: str) -> str:
+    return (text or "").replace("\u2019", "'").replace("\u2018", "'")
+
+
+def _strip_emoji_selectors(text: str) -> str:
+    return (text or "").replace("\ufe0f", "").replace("\ufe0e", "")
 
 
 def detect_cta_triggers(text: str) -> list[str]:
@@ -235,31 +323,48 @@ def extract_audience_questions(comments: Iterable[ReelComment], *, limit: int = 
 
 
 def score_sentiment(text: str) -> dict[str, Any]:
-    raw = text or ""
-    tokens = TOKEN_RE.findall(raw.lower())
+    raw = _normalize_text(text or "")
+    raw_lower = GREETING_RE.sub(" ", raw.lower())
     score = 0.0
     hits = 0
-    previous = ""
-    for token in tokens:
-        polarity = 0
-        if token in POSITIVE_WORDS:
-            polarity = 1
-        elif token in NEGATIVE_WORDS:
-            polarity = -1
-        if polarity:
-            if previous in NEGATIONS:
-                polarity *= -1
-            score += polarity
-            hits += 1
-        previous = token
 
+    for phrase in NEGATIVE_PHRASES:
+        if phrase in raw_lower:
+            score -= 1.0
+            hits += 1
+            raw_lower = raw_lower.replace(phrase, " ")
+
+    for clause in CLAUSE_SPLIT_RE.split(raw_lower):
+        tokens = SENTIMENT_TOKEN_RE.findall(clause)
+        negation_ttl = 0
+        for token in tokens:
+            if token in NEGATIONS or token.endswith("n't"):
+                negation_ttl = NEGATION_WINDOW
+                continue
+
+            polarity = 0
+            if token in POSITIVE_WORDS:
+                polarity = 1
+            elif token in NEGATIVE_WORDS:
+                polarity = -1
+
+            if polarity:
+                if negation_ttl > 0:
+                    polarity *= -1
+                    negation_ttl = 0
+                score += polarity
+                hits += 1
+            elif negation_ttl > 0:
+                negation_ttl -= 1
+
+    emoji_text = _strip_emoji_selectors(raw)
     for emoji in POSITIVE_EMOJIS:
-        count = raw.count(emoji)
+        count = emoji_text.count(emoji)
         if count:
             score += count
             hits += count
     for emoji in NEGATIVE_EMOJIS:
-        count = raw.count(emoji)
+        count = emoji_text.count(emoji)
         if count:
             score -= count
             hits += count
@@ -318,10 +423,12 @@ def summarize_with_llm(
     transcript: str,
     comments: list[ReelComment],
     analytics: dict[str, Any],
-    frames: Iterable[str] | None = None,
+    frames: Iterable[str | Path] | None = None,
 ) -> dict[str, Any]:
-    provider, api_key, url, model = _resolve_llm_provider()
-    image_urls = encode_frame_data_urls(frames)
+    frame_paths = _existing_image_paths(frames)
+    provider, api_key, url, model = _resolve_llm_provider(has_images=bool(frame_paths))
+    use_vision = bool(frame_paths) and _model_supports_vision(provider, model)
+    image_urls = encode_frame_data_urls(frame_paths) if use_vision else []
     prompt = _llm_prompt(
         caption,
         transcript,
@@ -329,24 +436,19 @@ def summarize_with_llm(
         analytics,
         has_frames=bool(image_urls),
     )
-    payload = {
-        "model": model,
-        "temperature": 0.2,
-        "response_format": {"type": "json_object"},
-        "messages": [
-            {
-                "role": "system",
-                "content": (
-                    "Você analisa criativos de Reels. Responda só JSON em português (PT-BR) "
-                    "com as chaves hook_analysis, audience_sentiment_summary, top_objections, "
-                    "creative_angles, visual_hook, on_screen_text, pacing_notes. "
-                    "Os valores de texto devem estar em português do Brasil. "
-                    "Se houver frames, use-os para o gancho visual, o texto na tela e o ritmo."
-                ),
-            },
-            {"role": "user", "content": _user_message_content(prompt, image_urls)},
-        ],
-    }
+    system_content = (
+        "Você analisa criativos de Reels. Responda só JSON em português (PT-BR) "
+        "com as chaves hook_analysis, audience_sentiment_summary, top_objections, "
+        "creative_angles, visual_hook, on_screen_text, pacing_notes. "
+        "Os valores de texto devem estar em português do Brasil. "
+        "Se houver frames, use-os para o gancho visual, o texto na tela e o ritmo."
+    )
+    payload = _build_chat_payload(
+        provider=provider,
+        model=model,
+        system_content=system_content,
+        user_content=_user_message_content(prompt, image_urls),
+    )
     try:
         response = post_json(
             url,
@@ -364,21 +466,83 @@ def summarize_with_llm(
     parsed = _parse_llm_json(content)
     parsed["provider"] = provider
     parsed["model"] = model
+    parsed["frames_sent"] = len(image_urls)
     return parsed
 
 
-def _resolve_llm_provider() -> tuple[str, str, str, str]:
+def _openai_is_reasoning_model(model: str) -> bool:
+    normalized = (model or "").strip().lower()
+    return normalized.startswith(("gpt-6", "gpt-5", "o1", "o3", "o4"))
+
+
+def _openai_supports_reasoning_none(model: str) -> bool:
+    normalized = (model or "").strip().lower()
+    return normalized.startswith("gpt-6")
+
+
+def _model_supports_vision(provider: str, model: str) -> bool:
+    if provider != "openai":
+        return False
+    normalized = (model or "").strip().lower()
+    return normalized.startswith(("gpt-6", "gpt-5", "gpt-4o", "gpt-4.1"))
+
+
+def _build_chat_payload(
+    *,
+    provider: str,
+    model: str,
+    system_content: str,
+    user_content: str | list[dict[str, Any]],
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "model": model,
+        "response_format": {"type": "json_object"},
+        "messages": [
+            {"role": "system", "content": system_content},
+            {"role": "user", "content": user_content},
+        ],
+    }
+    if provider == "openai" and _openai_is_reasoning_model(model):
+        # gpt-6-luna rejeita temperature != 1 quando reasoning_effort está ativo (padrão: medium).
+        if _openai_supports_reasoning_none(model):
+            payload["reasoning_effort"] = "none"
+            payload["temperature"] = 0.2
+    else:
+        payload["temperature"] = 0.2
+    return payload
+
+
+def _existing_image_paths(frames: Iterable[str | Path] | None) -> list[Path]:
+    valid: list[Path] = []
+    for item in frames or []:
+        path = Path(item)
+        if not path.is_file():
+            continue
+        if path.suffix.lower() not in VISION_FRAME_SUFFIXES:
+            continue
+        try:
+            if path.stat().st_size > MAX_IMAGE_BYTES:
+                continue
+        except OSError:
+            continue
+        valid.append(path)
+    return valid
+
+
+def _resolve_llm_provider(*, has_images: bool = False) -> tuple[str, str, str, str]:
     groq = os.environ.get("GROQ_API_KEY")
+    openai = os.environ.get("OPENAI_API_KEY")
+    if has_images and openai:
+        model = os.environ.get("OPENAI_CHAT_MODEL") or DEFAULT_OPENAI_CHAT_MODEL
+        if _model_supports_vision("openai", model):
+            return "openai", openai, OPENAI_CHAT_URL, model
     if groq:
         model = os.environ.get("GROQ_CHAT_MODEL") or DEFAULT_GROQ_CHAT_MODEL
         return "groq", groq, GROQ_CHAT_URL, model
-    openai = os.environ.get("OPENAI_API_KEY")
     if openai:
         model = os.environ.get("OPENAI_CHAT_MODEL") or DEFAULT_OPENAI_CHAT_MODEL
         return "openai", openai, OPENAI_CHAT_URL, model
-    raise RuntimeError(
-        " --analyze-llm exige GROQ_API_KEY ou OPENAI_API_KEY.".strip()
-    )
+    raise RuntimeError("--analyze-llm exige GROQ_API_KEY ou OPENAI_API_KEY.")
 
 
 def _llm_prompt(
@@ -414,24 +578,23 @@ def _llm_prompt(
 
 
 def encode_frame_data_urls(
-    frames: Iterable[str] | None,
+    frames: Iterable[str | Path] | None,
     *,
     limit: int = MAX_VISION_FRAMES,
 ) -> list[str]:
-    """Lê até `limit` frames .jpg e devolve data URLs para o payload de visão."""
+    """Lê até `limit` frames e devolve data URLs base64 para o payload de visão."""
     urls: list[str] = []
-    for frame in frames or []:
-        path = Path(frame)
-        if path.suffix.lower() not in VISION_FRAME_SUFFIXES or not path.is_file():
-            continue
+    for path in _existing_image_paths(frames):
         try:
             raw = path.read_bytes()
         except OSError:
             continue
         if not raw:
             continue
+        ext = path.suffix.lower()
+        mime = "image/jpeg" if ext in {".jpg", ".jpeg"} else f"image/{ext.lstrip('.')}"
         encoded = base64.b64encode(raw).decode("ascii")
-        urls.append(f"data:image/jpeg;base64,{encoded}")
+        urls.append(f"data:{mime};base64,{encoded}")
         if len(urls) >= limit:
             break
     return urls
@@ -482,19 +645,20 @@ def _llm_text_field(value: Any) -> str:
 
 
 def _looks_like_question(text: str) -> bool:
-    lowered = (text or "").strip().lower()
-    if not lowered:
+    raw = _normalize_text(text).strip()
+    if not raw:
         return False
-    if "?" in lowered:
+    if "?" in raw:
         return True
-    return any(re.search(rf"(?<!\w){re.escape(marker)}(?!\w)", lowered) for marker in QUESTION_MARKERS)
-
-
-def _merge_ranked(left: list[dict[str, Any]], right: list[dict[str, Any]], *, top_n: int = 10) -> list[dict[str, Any]]:
-    counts: Counter[str] = Counter()
-    for item in list(left) + list(right):
-        counts[str(item.get("term"))] += int(item.get("count") or 0)
-    return [{"term": term, "count": count} for term, count in counts.most_common(top_n)]
+    for clause in CLAUSE_SPLIT_RE.split(raw):
+        cleaned = clause.strip()
+        if not cleaned:
+            continue
+        if EXCLAMATION_FALSE_QUESTION_RE.search(cleaned):
+            continue
+        if QUESTION_START_RE.search(cleaned):
+            return True
+    return False
 
 
 def _unique(values: Iterable[str]) -> list[str]:

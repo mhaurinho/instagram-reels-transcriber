@@ -101,8 +101,8 @@ Na rotina seguinte, rode o **mesmo comando**. Só entram Reels novos.
 
 1. Abra o digest mais recente: `output/digest-YYYY-MM-DD.md`.
 2. Se precisar de um Reel específico, leia `output/SHORTCODE/SHORTCODE.json`.
-3. Campos úteis: `author`, `url`, `views`, `likes`, `comments`, `caption`, `transcript`, `frames`, `transcript_is_short`, `analytics`, `comments` (lista coletada) e `comments_error`.
-4. Se `transcript_is_short` for verdadeiro ou a transcrição estiver vazia, leia os arquivos em `frames` com um modelo de visão (`gpt-6-luna` ou equivalente) para capturar texto na tela.
+3. Campos úteis: `author`, `url`, `views`, `likes`, `comment_count` (contagem total do Reel), `caption`, `transcript`, `frames`, `transcript_is_short`, `analytics`, `comments` (lista coletada) e `comments_error`.
+4. Se `transcript_is_short` for verdadeiro ou a transcrição estiver vazia, leia os arquivos em `frames` com um modelo de visão (`gpt-6-luna` ou equivalente) para capturar texto na tela. Quando `--analyze-llm` roda com OpenAI + `--extract-frames`, até 4 frames já vão anexados automaticamente como visão.
 5. Em `analytics`, use `keywords`, `cta_triggers`, `sentiment` e `audience_questions`. Com `--analyze-llm`, leia também `analytics.llm`.
 
 A análise de texto e sentimento roda sozinha sobre caption + transcript. `--fetch-comments` (padrão `--max-comments 50`) acrescenta a amostra da audiência. `--analyze-llm` é opcional e só chama Groq/OpenAI se houver chave.

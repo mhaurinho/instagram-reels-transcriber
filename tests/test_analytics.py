@@ -416,3 +416,140 @@ def test_fetch_reel_comments_uses_instaloader(monkeypatch):
     comments = fetch_reel_comments("ABC123", max_comments=2)
     assert [comment.text for comment in comments] == ["primeiro", "segundo?"]
     assert comments[1].likes == 5
+
+
+def test_gpt_6_luna_sends_reasoning_effort_none_with_temperature(monkeypatch):
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_CHAT_MODEL", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    captured = {}
+
+    def fake_post_json(url, payload, headers=None, timeout=None):
+        captured["payload"] = payload
+        return {
+            "choices": [
+                {
+                    "message": {
+                        "content": '{"hook_analysis":"ok","audience_sentiment_summary":"ok","top_objections":[],"creative_angles":[],"on_screen_text":""}'
+                    }
+                }
+            ]
+        }
+
+    monkeypatch.setattr("reels_transcriber.analytics.post_json", fake_post_json)
+    summarize_with_llm(
+        caption="c",
+        transcript="t",
+        comments=[],
+        analytics={"keywords": [], "sentiment": {}},
+    )
+    assert captured["payload"]["reasoning_effort"] == "none"
+    assert captured["payload"]["temperature"] == 0.2
+
+
+def test_summarize_with_llm_omits_temperature_for_o3_and_prefers_openai_for_frames(monkeypatch, tmp_path):
+    frame = tmp_path / "frame_01.jpg"
+    frame.write_bytes(b"\xff\xd8\xff\xe0fakejpeg")
+    monkeypatch.setenv("GROQ_API_KEY", "gsk-test")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setenv("OPENAI_CHAT_MODEL", "gpt-6-luna")
+    captured = {}
+
+    def fake_post_json(url, payload, headers=None, timeout=None):
+        captured["url"] = url
+        captured["payload"] = payload
+        captured["timeout"] = timeout
+        return {
+            "choices": [
+                {
+                    "message": {
+                        "content": '{"hook_analysis":"gancho visual","audience_sentiment_summary":"positivo","top_objections":[],"creative_angles":[],"on_screen_text":"7 milhões"}'
+                    }
+                }
+            ]
+        }
+
+    monkeypatch.setattr("reels_transcriber.analytics.post_json", fake_post_json)
+    result = summarize_with_llm(
+        caption="cap",
+        transcript="tr",
+        comments=[],
+        analytics={"keywords": [], "sentiment": {}},
+        frames=[frame],
+    )
+    assert "api.openai.com" in captured["url"]
+    assert captured["timeout"] == 60
+    content = captured["payload"]["messages"][1]["content"]
+    assert isinstance(content, list)
+    assert any(part.get("type") == "image_url" for part in content)
+    assert result["frames_sent"] == 1
+    assert result["on_screen_text"] == "7 milhões"
+
+    monkeypatch.setenv("OPENAI_CHAT_MODEL", "o3-mini")
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    summarize_with_llm(
+        caption="cap",
+        transcript="tr",
+        comments=[],
+        analytics={"keywords": [], "sentiment": {}},
+    )
+    assert "temperature" not in captured["payload"]
+    assert "reasoning_effort" not in captured["payload"]
+
+
+def test_stopwords_bigrams_emoji_dedup_negation_window_and_questions():
+    mined = mine_text("Does it get cuter? #HostilePlanet is now streaming on @DisneyPlus.")
+    terms = [item["term"] for item in mined["keywords"]]
+    bigrams = [item["term"] for item in mined["bigrams"]]
+    assert "does" not in terms
+    assert "it" not in terms
+    assert "is" not in terms
+    assert "on" not in terms
+    assert "hostileplanet" not in terms
+    assert "disneyplus" not in terms
+    assert "cuter hostileplanet" not in bigrams
+    assert mined["hashtags"] == ["#hostileplanet"]
+
+    assert score_sentiment("não ficou bom")["label"] == "negative"
+    assert score_sentiment("não é nada bom")["label"] == "negative"
+    assert score_sentiment("not very good")["label"] == "negative"
+    assert score_sentiment("doesn't work")["label"] == "negative"
+    assert score_sentiment("nunca foi ruim")["label"] == "positive"
+    assert score_sentiment("sem problema algum")["label"] == "positive"
+    assert score_sentiment("bom dia pessoal")["label"] == "neutral"
+    # Sem double-count de ❤️ (variation selector + ❤): (+1 + 1 - 1) / 3 = 0.333
+    assert score_sentiment("Amei ❤️ e odeio")["score"] == 0.333
+    assert score_sentiment("quem empreende nunca desliga a cabeça")["label"] == "neutral"
+
+    questions = extract_audience_questions(
+        [
+            ReelComment(text="Como sempre arrasando!", author="a", likes=50),
+            ReelComment(text="What a great video!", author="b", likes=40),
+            ReelComment(text="When I was there I saw two.", author="c", likes=30),
+            ReelComment(text="Quanto custa o plano?", author="d", likes=5),
+            ReelComment(text="onde encontro o link", author="e", likes=3),
+        ]
+    )
+    assert [q["author"] for q in questions] == ["d", "e"]
+
+
+def test_comment_ctas_do_not_pollute_creative_cta_triggers():
+    analytics = analyze_creative(
+        caption="Assista até o final",
+        transcript="História de empreendedor",
+        comments=[ReelComment(text="me chama no direct e segue lá", author="user", likes=1)],
+    )
+    assert analytics["cta_triggers"] == []
+    assert "chama" in analytics["comment_cta_mentions"]
+    assert "segue" in analytics["comment_cta_mentions"]
+
+
+def test_mine_segments_does_not_bridge_caption_and_transcript():
+    analytics = analyze_creative(
+        caption="Novo vídeo sobre @DisneyPlus",
+        transcript="Thanks for watching",
+        comments=[],
+    )
+    bigrams = [item["term"] for item in analytics["bigrams"]]
+    assert "disneyplus thanks" not in bigrams
+

@@ -78,6 +78,7 @@ class ReelRecord:
                 "transcribed_at": self.transcribed_at,
                 "frames": list(self.frames),
                 "transcript_is_short": is_short_transcript(self.transcript),
+                "comment_count": self.metadata.comments,
                 "comments": [comment.to_dict() for comment in self.comments],
                 "comments_error": self.comments_error,
                 "analytics": dict(self.analytics),
