@@ -1,13 +1,19 @@
+import base64
+from pathlib import Path
+
 from reels_transcriber.analytics import (
     DEFAULT_OPENAI_CHAT_MODEL,
+    STOPWORDS,
     _llm_prompt,
     _resolve_llm_provider,
     analyze_creative,
     detect_cta_triggers,
+    encode_frame_data_urls,
     extract_audience_questions,
     mine_text,
     score_sentiment,
     summarize_with_llm,
+    tokenize,
 )
 from reels_transcriber.comments import comment_from_instaloader, fetch_reel_comments
 from reels_transcriber.models import ReelComment
@@ -117,6 +123,53 @@ def test_llm_prompt_asks_for_pt_br_json():
     assert "português" in prompt.lower()
 
 
+def test_new_stopwords_are_filtered_from_keywords():
+    noisy = (
+        "she his her their your just like when what that this with from have been "
+        "also very much more really about would could should into over only some "
+        "them they were will here there then than make made even still back know "
+        "pra pro tá tô né isso esse essa aqui muito mais como pode fazer coisa "
+        "gente todo toda ainda agora sempre porque quando então assim também mesmo "
+        "sobre depois antes gancho oferta"
+    )
+    tokens = tokenize(noisy)
+    assert tokens == ["gancho", "oferta"]
+    for word in (
+        "she", "his", "her", "their", "your", "just", "like", "when", "what",
+        "that", "this", "with", "from", "have", "been", "also", "very", "much",
+        "more", "really", "about", "would", "could", "should", "into", "over",
+        "only", "some", "them", "they", "were", "will", "here", "there", "then",
+        "than", "make", "made", "even", "still", "back", "know", "pra", "pro",
+        "tá", "tô", "né", "isso", "esse", "essa", "aqui", "muito", "mais",
+        "como", "pode", "fazer", "coisa", "gente", "todo", "toda", "ainda",
+        "agora", "sempre", "porque", "quando", "então", "assim", "também",
+        "mesmo", "sobre", "depois", "antes",
+    ):
+        assert word in STOPWORDS
+    mined = mine_text(noisy)
+    terms = [item["term"] for item in mined["keywords"]]
+    assert "gancho" in terms
+    assert "oferta" in terms
+    assert "she" not in terms
+    assert "gente" not in terms
+    assert "really" not in terms
+
+
+def test_sentiment_lexicon_covers_instagram_slang_pt_br_and_en():
+    positive_pt = score_sentiment("brabo, sensacional, perfeito, amei, top, parabéns")
+    positive_en = score_sentiment("amazing love fire")
+    negative_pt = score_sentiment("golpe fraude horrível péssimo lixo mentira")
+    negative_en = score_sentiment("fake scam")
+    assert positive_pt["label"] == "positive"
+    assert positive_pt["score"] > 0
+    assert positive_en["label"] == "positive"
+    assert positive_en["score"] > 0
+    assert negative_pt["label"] == "negative"
+    assert negative_pt["score"] < 0
+    assert negative_en["label"] == "negative"
+    assert negative_en["score"] < 0
+
+
 def test_summarize_with_llm_uses_gpt_6_luna_and_asks_pt_br(monkeypatch):
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.delenv("OPENAI_CHAT_MODEL", raising=False)
@@ -156,6 +209,144 @@ def test_summarize_with_llm_uses_gpt_6_luna_and_asks_pt_br(monkeypatch):
     assert "PT-BR" in user
     assert result["model"] == "gpt-6-luna"
     assert result["hook_analysis"] == "gancho direto"
+    assert isinstance(user, str)
+    assert "visual_hook" in system
+    assert "on_screen_text" in system
+    assert "pacing_notes" in system
+
+
+def _write_jpeg(path: Path, payload: bytes) -> Path:
+    path.write_bytes(payload)
+    return path
+
+
+def test_summarize_with_llm_sends_up_to_four_frames_as_base64(monkeypatch, tmp_path: Path):
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_CHAT_MODEL", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    frames = [
+        str(_write_jpeg(tmp_path / f"frame_0{index}.jpg", f"jpeg-{index}".encode()))
+        for index in range(1, 6)
+    ]
+    captured = {}
+
+    def fake_post_json(url, payload, headers=None, timeout=None):
+        captured["payload"] = payload
+        captured["timeout"] = timeout
+        return {
+            "choices": [
+                {
+                    "message": {
+                        "content": (
+                            '{"hook_analysis":"gancho falado",'
+                            '"audience_sentiment_summary":"positivo",'
+                            '"top_objections":["preço"],'
+                            '"creative_angles":["tutorial"],'
+                            '"visual_hook":"close no produto",'
+                            '"on_screen_text":"OFERTA HOJE",'
+                            '"pacing_notes":"cortes rápidos"}'
+                        )
+                    }
+                }
+            ]
+        }
+
+    monkeypatch.setattr("reels_transcriber.analytics.post_json", fake_post_json)
+    result = summarize_with_llm(
+        caption="caption",
+        transcript="transcript",
+        comments=[],
+        analytics={"keywords": [], "sentiment": {}},
+        frames=frames,
+    )
+    user = captured["payload"]["messages"][1]["content"]
+    assert isinstance(user, list)
+    assert user[0]["type"] == "text"
+    image_parts = [part for part in user if part.get("type") == "image_url"]
+    assert len(image_parts) == 4
+    for index, part in enumerate(image_parts, start=1):
+        expected = base64.b64encode(f"jpeg-{index}".encode()).decode("ascii")
+        assert part["image_url"]["url"] == f"data:image/jpeg;base64,{expected}"
+        assert part["image_url"]["detail"] == "low"
+    assert captured["timeout"] == 60
+    assert result["visual_hook"] == "close no produto"
+    assert result["on_screen_text"] == "OFERTA HOJE"
+    assert result["pacing_notes"] == "cortes rápidos"
+
+
+def test_summarize_with_llm_falls_back_to_text_without_frames(monkeypatch):
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_CHAT_MODEL", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    captured = {}
+
+    def fake_post_json(url, payload, headers=None, timeout=None):
+        captured["payload"] = payload
+        captured["timeout"] = timeout
+        return {
+            "choices": [
+                {
+                    "message": {
+                        "content": (
+                            '{"hook_analysis":"só texto",'
+                            '"audience_sentiment_summary":"neutro",'
+                            '"top_objections":[],'
+                            '"creative_angles":["lista"]}'
+                        )
+                    }
+                }
+            ]
+        }
+
+    monkeypatch.setattr("reels_transcriber.analytics.post_json", fake_post_json)
+    result = summarize_with_llm(
+        caption="caption",
+        transcript="transcript",
+        comments=[],
+        analytics={"keywords": [], "sentiment": {}},
+        frames=[],
+    )
+    user = captured["payload"]["messages"][1]["content"]
+    assert isinstance(user, str)
+    assert "image_url" not in user
+    assert captured["timeout"] == 45
+    assert result["hook_analysis"] == "só texto"
+    assert "visual_hook" not in result
+    assert "on_screen_text" not in result
+    assert "pacing_notes" not in result
+
+
+def test_analyze_creative_forwards_frames_to_llm(tmp_path: Path):
+    frame = _write_jpeg(tmp_path / "frame_01.jpg", b"frame-bytes")
+    captured = {}
+
+    def fake_llm(**kwargs):
+        captured.update(kwargs)
+        return {
+            "hook_analysis": "ok",
+            "visual_hook": "abre no produto",
+            "on_screen_text": "COMPRE",
+            "pacing_notes": "ritmo alto",
+        }
+
+    analytics = analyze_creative(
+        caption="caption",
+        transcript="transcript suficiente",
+        comments=[],
+        analyze_llm=True,
+        llm_fn=fake_llm,
+        frames=[str(frame)],
+    )
+    assert captured["frames"] == [str(frame)]
+    assert analytics["llm"]["visual_hook"] == "abre no produto"
+
+
+def test_encode_frame_data_urls_skips_missing_and_non_jpeg(tmp_path: Path):
+    jpeg = _write_jpeg(tmp_path / "ok.jpg", b"abc")
+    png = tmp_path / "skip.png"
+    png.write_bytes(b"png")
+    urls = encode_frame_data_urls([str(tmp_path / "missing.jpg"), str(png), str(jpeg)])
+    assert urls == [f"data:image/jpeg;base64,{base64.b64encode(b'abc').decode('ascii')}"]
 
 
 def test_analyze_llm_failure_does_not_break_local_analytics():

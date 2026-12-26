@@ -212,6 +212,16 @@ def render_analytics_markdown(record: ReelRecord, *, heading: str = "##") -> lis
     if llm:
         if llm.get("hook_analysis"):
             lines.append(f"- Gancho (LLM): {llm['hook_analysis']}")
+        if llm.get("visual_hook"):
+            lines.append(f"- Gancho visual: {llm['visual_hook']}")
+        if llm.get("on_screen_text"):
+            on_screen = llm["on_screen_text"]
+            if isinstance(on_screen, list):
+                on_screen = "; ".join(str(item) for item in on_screen if str(item).strip())
+            if on_screen:
+                lines.append(f"- Texto na tela: {on_screen}")
+        if llm.get("pacing_notes"):
+            lines.append(f"- Ritmo: {llm['pacing_notes']}")
         if llm.get("audience_sentiment_summary"):
             lines.append(f"- Sentimento (LLM): {llm['audience_sentiment_summary']}")
         objections = llm.get("top_objections") or []

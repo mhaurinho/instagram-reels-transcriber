@@ -297,6 +297,60 @@ def test_pipeline_comment_failure_is_not_fatal(tmp_path: Path):
     assert "Análise de texto e sentimento" in digest_md
 
 
+def test_pipeline_passes_extracted_frames_to_analyze_llm(tmp_path: Path):
+    captured = {}
+
+    def transcribe(audio_path, provider, model, language):
+        return FakeTranscript(text="fala curta")
+
+    def extract(media_path, destination_dir, duration=None, max_frames=4):
+        dest = Path(destination_dir)
+        dest.mkdir(parents=True, exist_ok=True)
+        frame = dest / "frame_01.jpg"
+        frame.write_bytes(b"jpg-bytes")
+        return [frame]
+
+    def analyze(**kwargs):
+        captured.update(kwargs)
+        return {
+            "keywords": [{"term": "fala", "count": 1}],
+            "llm": {
+                "hook_analysis": "gancho",
+                "visual_hook": "abre no rosto",
+                "on_screen_text": "ASSISTA",
+                "pacing_notes": "lento",
+            },
+        }
+
+    config = PipelineConfig(
+        output_dir=tmp_path,
+        fmt="both",
+        provider="openai",
+        delay=0,
+        extract_frames=True,
+        analyze_llm=True,
+    )
+    result = run_pipeline(
+        [classify_target("https://www.instagram.com/reel/VISION1/")],
+        config,
+        download_fn=fake_download,
+        transcribe_fn=transcribe,
+        extract_frames_fn=extract,
+        analyze_fn=analyze,
+        sleep_fn=lambda s: None,
+        log=lambda *_: None,
+    )
+    assert [item.status for item in result.items] == ["ok"]
+    assert captured["analyze_llm"] is True
+    assert captured["frames"]
+    assert captured["frames"][0].endswith("frame_01.jpg")
+    markdown = (tmp_path / "VISION1" / "VISION1.md").read_text(encoding="utf-8")
+    assert "Gancho visual: abre no rosto" in markdown
+    assert "Texto na tela: ASSISTA" in markdown
+    payload = json.loads((tmp_path / "VISION1" / "VISION1.json").read_text(encoding="utf-8"))
+    assert payload["analytics"]["llm"]["pacing_notes"] == "lento"
+
+
 def test_pipeline_writes_analytics_without_fetching_comments(tmp_path: Path):
     def transcribe(audio_path, provider, model, language):
         return FakeTranscript(text="salva esse reel e comenta QUERO agora")
