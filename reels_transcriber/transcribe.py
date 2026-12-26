@@ -17,6 +17,7 @@ DEFAULT_GROQ_MODEL = "whisper-large-v3"
 DEFAULT_LOCAL_MODEL = "base"
 
 PROVIDER_CHOICES = ("auto", "openai", "groq", "local")
+_LOCAL_MODEL_CACHE: dict[tuple[int, str, str, str], object] = {}
 
 
 class TranscriptionError(RuntimeError):
@@ -146,8 +147,18 @@ def transcribe_local(
             "faster-whisper não está instalado. Rode: pip install faster-whisper"
         ) from exc
 
-    whisper = WhisperModel(model, device="cpu", compute_type="int8")
-    kwargs: dict[str, str] = {}
+    device = "cpu"
+    compute_type = "int8"
+    cache_key = (id(WhisperModel), model, device, compute_type)
+    whisper = _LOCAL_MODEL_CACHE.get(cache_key)
+    if whisper is None:
+        whisper = WhisperModel(model, device=device, compute_type=compute_type)
+        _LOCAL_MODEL_CACHE[cache_key] = whisper
+    kwargs: dict[str, object] = {
+        # Reduz alucinações clássicas ("Thanks for watching!") em Reels só com música.
+        "vad_filter": True,
+        "condition_on_previous_text": False,
+    }
     if language:
         kwargs["language"] = language
     segments, info = whisper.transcribe(str(audio_path), **kwargs)

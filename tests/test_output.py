@@ -28,7 +28,8 @@ def test_markdown_contains_frontmatter_caption_and_transcript(sample_metadata):
     assert "## Transcript" in markdown
     assert "Texto falado no reel" in markdown
     assert "## Frames" in markdown
-    assert "frame_01.jpg" in markdown
+    assert "frames/frame_01.jpg" in markdown
+    assert "![ABC123xyz frame](frames/frame_01.jpg)" in markdown
 
 
 def test_json_contains_metrics_and_frames(sample_metadata):
@@ -43,9 +44,19 @@ def test_json_contains_metrics_and_frames(sample_metadata):
     payload = json.loads(render_json(record))
     assert payload["views"] == 15000
     assert payload["likes"] == 900
+    assert payload["comment_count"] == 40
+    assert payload["comments"] == []
     assert payload["transcript"] == "oi"
     assert payload["frames"] == ["frames/frame_01.jpg"]
     assert payload["transcript_is_short"] is True
+
+
+def test_yaml_escape_quotes_numeric_and_leading_dash():
+    from reels_transcriber.output import yaml_escape
+
+    assert yaml_escape("123456") == '"123456"'
+    assert yaml_escape("-flag") == '"-flag"'
+    assert yaml_escape("ABC123") == "ABC123"
 
 
 def test_write_record_and_resume_skip(tmp_path: Path, sample_metadata):

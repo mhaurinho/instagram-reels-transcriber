@@ -43,18 +43,7 @@ def list_profile_reels(
     import instaloader
 
     handle = normalize_username(username)
-    loader = instaloader.Instaloader(
-        download_pictures=False,
-        download_videos=False,
-        download_video_thumbnails=False,
-        download_geotags=False,
-        download_comments=False,
-        save_metadata=False,
-        compress_json=False,
-        quiet=True,
-    )
-    if cookies:
-        apply_cookies_to_session(loader.context._session, cookies)
+    loader = create_instaloader(cookies)
 
     try:
         profile = instaloader.Profile.from_username(loader.context, handle)
@@ -69,6 +58,9 @@ def list_profile_reels(
                 continue
             published = _post_date(post)
             if since and published and published < since:
+                # Posts fixados antigos aparecem primeiro no feed e não devem encerrar a varredura.
+                if bool(getattr(post, "is_pinned", False)):
+                    continue
                 break
             collected.append(metadata_from_post(post, fallback_author=handle))
             if limit is not None and len(collected) >= limit:
@@ -102,14 +94,85 @@ def metadata_from_post(post: Any, fallback_author: str | None = None) -> ReelMet
     )
 
 
+def create_instaloader(cookies: Iterable[Cookie] | None = None) -> Any:
+    import instaloader
+
+    loader = instaloader.Instaloader(
+        download_pictures=False,
+        download_videos=False,
+        download_video_thumbnails=False,
+        download_geotags=False,
+        download_comments=False,
+        save_metadata=False,
+        compress_json=False,
+        quiet=True,
+    )
+    if cookies:
+        authenticate_instaloader(loader, cookies)
+    return loader
+
+
+def authenticate_instaloader(
+    loader: Any,
+    cookies: Iterable[Cookie] | None,
+    *,
+    cached_username: str | None = None,
+) -> str | None:
+    if not cookies:
+        return getattr(loader.context, "username", None)
+    apply_cookies_to_session(loader.context._session, cookies)
+    if cached_username:
+        loader.context.username = cached_username
+        return cached_username
+    if getattr(loader.context, "username", None):
+        return loader.context.username
+    test_login = getattr(loader, "test_login", None)
+    if not callable(test_login):
+        return None
+    try:
+        username = test_login()
+    except Exception:
+        return None
+    if username:
+        loader.context.username = username
+        return str(username)
+    return None
+
+
 def apply_cookies_to_session(session: Any, cookies: Iterable[Cookie]) -> None:
+    cookie_jar = session.cookies
+    # Instaloader pré-popula cookies vazios com domain="" (ex.: sessionid, csrftoken,
+    # ds_user_id) que mascaram os cookies reais de .instagram.com e fazem test_login() falhar.
+    try:
+        existing = list(cookie_jar)
+    except TypeError:
+        existing = []
+    if hasattr(cookie_jar, "clear"):
+        for item in existing:
+            if getattr(item, "domain", None) == "":
+                try:
+                    cookie_jar.clear(item.domain, item.path, item.name)
+                except (KeyError, ValueError):
+                    pass
+
     for cookie in cookies:
-        session.cookies.set(
-            cookie.name,
-            cookie.value,
-            domain=cookie.domain,
-            path=cookie.path or "/",
-        )
+        kwargs: dict[str, Any] = {
+            "domain": cookie.domain,
+            "path": cookie.path or "/",
+            "secure": bool(cookie.secure),
+        }
+        if cookie.expires and cookie.expires > 0:
+            kwargs["expires"] = int(cookie.expires)
+        try:
+            cookie_jar.set(cookie.name, cookie.value, **kwargs)
+        except TypeError:
+            # Mantém compatibilidade com mocks simples de cookie jar nos testes.
+            cookie_jar.set(
+                cookie.name,
+                cookie.value,
+                domain=cookie.domain,
+                path=cookie.path or "/",
+            )
 
 
 def parse_since(value: str | None) -> date | None:

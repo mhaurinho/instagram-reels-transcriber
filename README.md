@@ -26,8 +26,8 @@ Feito para criadores de conteúdo e para agentes de IA (Hermes / OpenClaw) em VP
 5. **Frames adaptativos.** Com `--extract-frames`, o `ffmpeg` salva imagens para ler texto na tela com visão: 1 frame abaixo de 4s, 2 frames entre 4s e 8s, 3 frames entre 8s e 15s, e até `--max-frames` a partir de 15s.
 6. **Comentários opcionais.** `--fetch-comments` coleta a amostra com `instaloader`. A falha (login, bloqueio, rate-limit) **não é fatal**: o CLI grava `comments_error` e segue.
 7. **Text mining e sentimento locais.** Sempre sobre caption + transcript, em PT-BR/EN: palavras-chave, bigramas, hashtags, CTAs, perguntas da audiência e polaridade (positivo / neutro / negativo).
-8. **Análise qualitativa opcional.** `--analyze-llm` faz uma chamada curta com `gpt-6-luna` (OpenAI) ou o modelo Groq configurado e grava `hook_analysis`, `audience_sentiment_summary`, `top_objections` e `creative_angles` em PT-BR.
-9. **Arquivos gerados.** Para cada Reel: `SHORTCODE.md` e `SHORTCODE.json`. No diretório de saída: `index.json`, `processed.json` e, quando houver Reels novos, `digest-YYYY-MM-DD.md` / `.json`.
+8. **Análise qualitativa opcional.** `--analyze-llm` faz uma chamada curta com `gpt-6-luna` (OpenAI, enviando até 4 frames como visão quando `--extract-frames` estiver ativo e usando `reasoning_effort="none"` para compatibilidade com `temperature`) ou o modelo Groq configurado e grava `hook_analysis`, `audience_sentiment_summary`, `top_objections`, `creative_angles` e `on_screen_text` em PT-BR.
+9. **Arquivos gerados.** Para cada Reel: `SHORTCODE.md` e `SHORTCODE.json` (com `comment_count` preservando a contagem total do Instagram e `comments` trazendo a lista coletada). No diretório de saída: `index.json`, `processed.json` e, quando houver Reels novos, `digest-YYYY-MM-DD.md` / `.json`.
 
 ## Formato ideal de output
 

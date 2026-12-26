@@ -149,19 +149,29 @@ def test_local_mocked_faster_whisper(monkeypatch, tmp_path: Path):
     class Info:
         language = "pt"
 
+    init_calls = []
+    transcribe_kwargs = []
+
     class FakeModel:
         def __init__(self, model, device=None, compute_type=None):
+            init_calls.append((model, device, compute_type))
             self.model = model
 
         def transcribe(self, path, **kwargs):
+            transcribe_kwargs.append(kwargs)
             return [Segment(" ola "), Segment("local ")], Info()
 
     fake_module = type("faster_whisper", (), {"WhisperModel": FakeModel})
     monkeypatch.setitem(__import__("sys").modules, "faster_whisper", fake_module)
     result = transcribe_local(audio, model="base")
+    result2 = transcribe_local(audio, model="base")
     assert result.text == "ola local"
+    assert result2.text == "ola local"
     assert result.provider == "local"
     assert result.language == "pt"
+    assert len(init_calls) == 1
+    assert transcribe_kwargs[0]["vad_filter"] is True
+    assert transcribe_kwargs[0]["condition_on_previous_text"] is False
 
 
 def test_author_prefers_handle_over_numeric_id():

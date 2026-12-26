@@ -7,7 +7,7 @@ from typing import Any, Iterable
 
 from .cookies import Cookie
 from .models import ReelComment
-from .profile import apply_cookies_to_session, instaloader_available
+from .profile import apply_cookies_to_session, authenticate_instaloader, instaloader_available
 
 
 class CommentsError(RuntimeError):
@@ -19,28 +19,34 @@ def fetch_reel_comments(
     *,
     max_comments: int = 50,
     cookies: Iterable[Cookie] | None = None,
+    loader: Any | None = None,
 ) -> list[ReelComment]:
     if max_comments <= 0:
         return []
-    if not instaloader_available():
+    if loader is None and not instaloader_available():
         raise CommentsError(
             "instaloader não está instalado. Rode: pip install instaloader"
         )
 
     import instaloader
 
-    loader = instaloader.Instaloader(
-        download_pictures=False,
-        download_videos=False,
-        download_video_thumbnails=False,
-        download_geotags=False,
-        download_comments=False,
-        save_metadata=False,
-        compress_json=False,
-        quiet=True,
-    )
-    if cookies:
-        apply_cookies_to_session(loader.context._session, cookies)
+    cookie_list = list(cookies) if cookies else None
+    if loader is None:
+        loader = instaloader.Instaloader(
+            download_pictures=False,
+            download_videos=False,
+            download_video_thumbnails=False,
+            download_geotags=False,
+            download_comments=False,
+            save_metadata=False,
+            compress_json=False,
+            quiet=True,
+        )
+        if cookie_list:
+            authenticate_instaloader(loader, cookie_list)
+    elif cookie_list and not getattr(loader.context, "username", None):
+        apply_cookies_to_session(loader.context._session, cookie_list)
+        authenticate_instaloader(loader, cookie_list)
 
     try:
         post = instaloader.Post.from_shortcode(loader.context, shortcode)
@@ -56,7 +62,9 @@ def fetch_reel_comments(
     except CommentsError:
         raise
     except Exception as exc:
-        raise CommentsError(_friendly_comments_error(shortcode, exc)) from exc
+        raise CommentsError(
+            _friendly_comments_error(shortcode, exc, had_cookies=bool(cookie_list or getattr(loader.context, "username", None)))
+        ) from exc
 
 
 def comment_from_instaloader(raw: Any) -> ReelComment:
@@ -105,13 +113,23 @@ def _as_int(value: Any) -> int | None:
         return None
 
 
-def _friendly_comments_error(shortcode: str, error: Any) -> str:
+def _friendly_comments_error(
+    shortcode: str,
+    error: Any,
+    *,
+    had_cookies: bool = False,
+) -> str:
     text = str(error)
     lowered = text.lower()
     hint = (
         " Puxar comentários costuma exigir --cookies de uma conta secundária "
         "(ou IG_COOKIES_FILE)."
     )
+    if had_cookies:
+        hint = (
+            " Verifique se os cookies não expiraram e se não há desafio de segurança "
+            "(rd_challenge) pendente no navegador da conta secundária."
+        )
     if any(token in lowered for token in ("login", "cookie", "401", "403", "429", "challenge", "rate")):
         return (
             f"O Instagram bloqueou ou pediu login para ler comentários de {shortcode}."

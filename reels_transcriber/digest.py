@@ -75,7 +75,7 @@ def render_digest_markdown(records: Iterable[ReelRecord], *, generated_at: str |
             lines.append("### Frames")
             lines.append("")
             for frame in record.frames:
-                lines.append(f"- `{frame}`")
+                lines.append(f"- `{frame.replace(chr(92), '/')}`")
             lines.append("")
         lines.extend(render_analytics_markdown(record, heading="###"))
         lines.extend(render_comments_markdown(record, heading="###"))

@@ -97,17 +97,31 @@ def yaml_escape(value: Any) -> str:
     text = str(value)
     if text == "":
         return '""'
-    needs_quotes = any(ch in text for ch in ":#{}[],&*?|>!%@`'\"\n") or text.lower() in {
-        "true",
-        "false",
-        "null",
-        "yes",
-        "no",
-    }
+    looks_scalar = bool(
+        text.lower() in {"true", "false", "null", "yes", "no", "on", "off"}
+        or text.strip() != text
+        or text[0] in "-~."
+        or text.replace("_", "").isdigit()
+    )
+    needs_quotes = looks_scalar or any(ch in text for ch in ":#{}[],&*?|>!%@`'\"\n")
     if needs_quotes:
         escaped = text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
         return f'"{escaped}"'
     return text
+
+
+def _portable_frame_href(frame: str, record_folder: Path | None = None) -> str:
+    raw = Path(frame)
+    if record_folder is not None:
+        try:
+            return raw.resolve().relative_to(record_folder.resolve()).as_posix()
+        except (ValueError, OSError):
+            pass
+    parts = frame.replace("\\", "/").split("/")
+    if "frames" in parts:
+        idx = parts.index("frames")
+        return "/".join(parts[idx:])
+    return f"frames/{raw.name}"
 
 
 def render_markdown(record: ReelRecord) -> str:
@@ -145,6 +159,8 @@ def render_markdown(record: ReelRecord) -> str:
     metrics = []
     if meta.views is not None:
         metrics.append(f"{meta.views} views")
+    else:
+        metrics.append("views n/d")
     if meta.likes is not None:
         metrics.append(f"{meta.likes} likes")
     if meta.comments is not None:
@@ -170,8 +186,10 @@ def render_markdown(record: ReelRecord) -> str:
         )
         lines.append("")
         for frame in record.frames:
-            lines.append(f"- `{frame}`")
-            lines.append(f"  ![{meta.shortcode} frame]({Path(frame).name})")
+            portable = frame.replace("\\", "/")
+            href = _portable_frame_href(frame)
+            lines.append(f"- `{portable}`")
+            lines.append(f"  ![{meta.shortcode} frame]({href})")
         lines.append("")
     lines.extend(render_analytics_markdown(record, heading="##"))
     lines.extend(render_comments_markdown(record, heading="##"))
@@ -192,11 +210,19 @@ def render_analytics_markdown(record: ReelRecord, *, heading: str = "##") -> lis
     lines.append(f"- Bigramas: {bigrams}")
     lines.append(f"- Hashtags: {hashtags}")
     lines.append(f"- CTAs: {ctas}")
+    comment_ctas = analytics.get("comment_cta_mentions") or []
+    if comment_ctas:
+        lines.append(f"- CTAs citados nos comentários: {', '.join(comment_ctas)}")
     if sentiment:
+        source = (
+            f"comentários, n={sentiment.get('sample_size', 0)}"
+            if analytics.get("comment_sentiment")
+            else "caption+transcript"
+        )
         lines.append(
             "- Sentimento: "
             f"{sentiment.get('overall_label', 'neutral')} "
-            f"(score {sentiment.get('average_score', 0)}; "
+            f"({source}; score {sentiment.get('average_score', 0)}; "
             f"+{((sentiment.get('positive') or {}).get('percent', 0))}% / "
             f"~{((sentiment.get('neutral') or {}).get('percent', 0))}% / "
             f"-{((sentiment.get('negative') or {}).get('percent', 0))}%)"
@@ -210,6 +236,8 @@ def render_analytics_markdown(record: ReelRecord, *, heading: str = "##") -> lis
             lines.append(f"  - {question.get('text')}{suffix}")
     llm = analytics.get("llm") or {}
     if llm:
+        if llm.get("on_screen_text"):
+            lines.append(f"- Texto na tela (LLM): {llm['on_screen_text']}")
         if llm.get("hook_analysis"):
             lines.append(f"- Gancho (LLM): {llm['hook_analysis']}")
         if llm.get("audience_sentiment_summary"):
