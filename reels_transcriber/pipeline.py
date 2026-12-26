@@ -14,7 +14,7 @@ from .comments import CommentsError, fetch_reel_comments
 from .cookies import Cookie, load_cookies, resolve_cookies_path, write_netscape_file
 from .digest import write_digest
 from .download import DownloadError, download_reel_media, merge_metadata
-from .frames import FrameExtractionError, extract_frames, probe_duration
+from .frames import FrameExtractionError, analyze_media_pacing, extract_frames, probe_duration
 from .models import ReelComment, ReelMetadata, ReelRecord, RunItem
 from .output import (
     already_transcribed,
@@ -52,6 +52,7 @@ class PipelineConfig:
     delay: float = 3.0
     extract_frames: bool = False
     max_frames: int = 4
+    scene_frames: bool = False
     cookies_path: Path | None = None
     limit: int | None = None
     since: date | None = None
@@ -308,16 +309,28 @@ def _process_one(
                 model=config.model,
                 language=config.language,
             )
+            media_metrics: dict = {}
+            try:
+                media_metrics = analyze_media_pacing(media_path, duration=metadata.duration)
+            except Exception as exc:
+                log(f"Aviso em {url}: métricas de ritmo não medidas ({exc})")
+
             frame_paths: list[Path] = []
             frames: list[str] = []
             if config.extract_frames:
                 frames_dir = reel_dir(config.output_dir, metadata.shortcode) / "frames"
                 try:
+                    extract_kwargs: dict[str, object] = {
+                        "duration": metadata.duration,
+                        "max_frames": config.max_frames,
+                    }
+                    if config.scene_frames and extract_frames_fn is extract_frames:
+                        extract_kwargs["smart_scenes"] = True
+                        extract_kwargs["cut_timestamps"] = media_metrics.get("cut_timestamps")
                     extracted = extract_frames_fn(
                         media_path,
                         frames_dir,
-                        duration=metadata.duration,
-                        max_frames=config.max_frames,
+                        **extract_kwargs,
                     )
                     frame_paths = [Path(path) for path in extracted]
                     frames = [_display_frame_path(path, config.output_dir) for path in frame_paths]
@@ -352,6 +365,11 @@ def _process_one(
                     comments=comments,
                     analyze_llm=config.analyze_llm,
                     frames=[str(path) for path in frame_paths],
+                    duration=metadata.duration,
+                    likes=metadata.likes,
+                    comment_count=metadata.comments,
+                    published_at=metadata.published_at,
+                    media_metrics=media_metrics,
                 )
             except Exception as exc:
                 analytics = {"llm_error": str(exc)}

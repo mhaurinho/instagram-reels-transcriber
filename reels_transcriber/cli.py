@@ -85,6 +85,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Quantidade máxima de frames por Reel (padrão: 4).",
     )
     parser.add_argument(
+        "--scene-frames",
+        action="store_true",
+        help="Priorizar frame do gancho (0.5s) e mudanças de cena detectadas pelo ffmpeg.",
+    )
+    parser.add_argument(
         "--fetch-comments",
         action="store_true",
         help="Coletar comentários do Reel (costuma exigir --cookies de conta secundária).",
@@ -226,6 +231,7 @@ def main(argv: list[str] | None = None) -> int:
         delay=args.delay,
         extract_frames=args.extract_frames,
         max_frames=args.max_frames,
+        scene_frames=args.scene_frames,
         cookies_path=cookies_path,
         limit=args.limit,
         since=since,
