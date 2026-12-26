@@ -230,6 +230,34 @@ def render_analytics_markdown(record: ReelRecord, *, heading: str = "##") -> lis
             f"~{((sentiment.get('neutral') or {}).get('percent', 0))}% / "
             f"-{((sentiment.get('negative') or {}).get('percent', 0))}%)"
         )
+    media = analytics.get("media") or {}
+    stats = analytics.get("stats") or {}
+    pacing_bits = []
+    if media.get("scene_cuts") is not None:
+        cuts_min = f"{media['cuts_per_min']} cortes/min" if media.get("cuts_per_min") is not None else "n/d"
+        first_cut = f"1º corte {media['first_cut_sec']}s" if media.get("first_cut_sec") is not None else "sem corte detectado"
+        pacing_bits.append(f"{media['scene_cuts']} cortes ({cuts_min}, {first_cut}, {media.get('pacing_label', 'n/d')})")
+    if stats.get("wpm") is not None:
+        pacing_bits.append(f"{stats['wpm']} WPM")
+    if media.get("leading_silence_sec") is not None:
+        pacing_bits.append(f"silêncio inicial {media['leading_silence_sec']}s")
+    if pacing_bits:
+        lines.append("- Ritmo medido: " + " | ".join(pacing_bits))
+    controversy = stats.get("controversy") or {}
+    if controversy:
+        risk_bits = []
+        if controversy.get("comment_to_like_ratio") is not None:
+            risk_bits.append(f"comments/likes {controversy['comment_to_like_ratio'] * 100:.2f}%")
+        if controversy.get("score") is not None:
+            risk_bits.append(f"controvérsia {controversy['score']}/100 ({controversy.get('level')})")
+        pos_w = stats.get("positive_wilson_95") or {}
+        if pos_w.get("n"):
+            risk_bits.append(f"IC95+ [{pos_w['lower'] * 100:.1f}%–{pos_w['upper'] * 100:.1f}%]")
+        dups = stats.get("duplicate_comments_filtered") or 0
+        if dups:
+            risk_bits.append(f"duplicados filtrados: {dups}")
+        if risk_bits:
+            lines.append("- Estatística/risco: " + " | ".join(risk_bits))
     questions = analytics.get("audience_questions") or []
     if questions:
         lines.append("- Perguntas da audiência:")

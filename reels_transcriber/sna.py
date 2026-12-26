@@ -10,7 +10,9 @@ from itertools import combinations
 from pathlib import Path
 from typing import Any
 
+from .analytics import tokenize
 from .models import utc_now_iso
+from .stats import compute_pagerank, compute_tfidf_terms, robust_outlier_scores
 from .store import open_db
 
 
@@ -28,7 +30,9 @@ def _parse_iso(stamp: str | None) -> datetime | None:
 
 def compute_sna_report(db_path: str | Path, *, top_n: int = 15) -> dict[str, Any]:
     with open_db(db_path) as conn:
-        reels_rows = list(conn.execute("SELECT shortcode, author, url, hashtags_json FROM reels"))
+        reels_rows = list(
+            conn.execute("SELECT shortcode, author, url, caption, transcript, hashtags_json FROM reels")
+        )
         snapshots_rows = list(
             conn.execute(
                 "SELECT shortcode, captured_at, views, likes, comment_count, sentiment_score "
@@ -137,6 +141,34 @@ def compute_sna_report(db_path: str | Path, *, top_n: int = 15) -> dict[str, Any
     ]
     cross_creator.sort(key=lambda item: (item["distinct_creators"], item["comments"]), reverse=True)
 
+    # PageRank ponderado sobre todas as arestas sociais
+    pr_edges = [
+        (str(row["source"]), str(row["target"]), float(row["weight"] or 1))
+        for row in edges_rows
+    ]
+    pagerank_top = [
+        {"handle": handle, "score": score}
+        for handle, score in compute_pagerank(pr_edges)[:top_n]
+    ]
+
+    # TF-IDF de termos distintivos entre Reels do banco
+    docs = {
+        str(row["shortcode"]): tokenize(f"{row['caption'] or ''}\n{row['transcript'] or ''}")
+        for row in reels_rows
+    }
+    tfidf_terms = compute_tfidf_terms(docs, top_n=8)
+
+    # Robust Outlier Score (MAD sobre log1p(likes)) usando o último snapshot de cada Reel
+    latest_rows = [
+        {
+            "shortcode": shortcode,
+            "author": reel_author_map.get(shortcode),
+            "likes": snaps[-1]["likes"],
+        }
+        for shortcode, snaps in snaps_by_reel.items()
+    ]
+    outlier_reels = robust_outlier_scores(latest_rows)[:top_n]
+
     return {
         "generated_at": utc_now_iso(),
         "db_path": str(db_path),
@@ -148,6 +180,7 @@ def compute_sna_report(db_path: str | Path, *, top_n: int = 15) -> dict[str, Any
             "edges_count": len(edges_rows),
             "edge_counts_by_kind": dict(edge_kind_counts),
         },
+        "pagerank_top": pagerank_top,
         "top_mentioned_accounts": [
             {"handle": handle, "mentions": count}
             for handle, count in mention_in_degree.most_common(top_n)
@@ -174,6 +207,8 @@ def compute_sna_report(db_path: str | Path, *, top_n: int = 15) -> dict[str, Any
             {"pair": [left, right], "count": count}
             for (left, right), count in hashtag_pairs.most_common(top_n)
         ],
+        "distinctive_terms_tfidf": tfidf_terms,
+        "outlier_reels": outlier_reels,
         "engagement_velocity": velocity[:top_n],
     }
 
@@ -204,6 +239,10 @@ def render_sna_markdown(report: dict[str, Any]) -> str:
         lines.append("")
 
     _section(
+        "PageRank (nós mais centrais)",
+        [f"- @{item['handle']} (score {item['score']:.4f})" for item in report.get("pagerank_top", [])],
+    )
+    _section(
         "Contas mais mencionadas",
         [f"- @{item['handle']} ({item['mentions']} menções)" for item in report["top_mentioned_accounts"]],
     )
@@ -228,6 +267,23 @@ def render_sna_markdown(report: dict[str, Any]) -> str:
     _section(
         "Co-ocorrência de hashtags",
         [f"- {item['pair'][0]} + {item['pair'][1]} ({item['count']} Reels)" for item in report["hashtag_cooccurrence"]],
+    )
+    _section(
+        "Termos distintivos por Reel (TF-IDF)",
+        [
+            f"- `{sc}`: " + ", ".join(item["term"] for item in terms[:6])
+            for sc, terms in (report.get("distinctive_terms_tfidf") or {}).items()
+            if terms
+        ],
+    )
+    _section(
+        "Outliers por criador (MAD robusto em log1p(likes))",
+        [
+            f"- `{item['shortcode']}` (@{item['author']}): {item['likes']} likes, "
+            f"mediana {item['author_median_likes']}, lift {item['lift_vs_median']}x, "
+            f"z={item['robust_z']} ({'OUTLIER' if item['is_outlier'] else item['status']})"
+            for item in report.get("outlier_reels", [])
+        ],
     )
     _section(
         "Velocidade de engajamento (snapshots)",

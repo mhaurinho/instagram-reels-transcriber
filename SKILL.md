@@ -91,9 +91,9 @@ Na rotina seguinte, rode o **mesmo comando**. Só entram Reels novos.
 2. Baixa vídeo + áudio com `yt-dlp` (`--delay`, cookies opcionais).
 3. Lê a duração real com `ffprobe` quando o Instagram não informa.
 4. Transcreve o áudio (`gpt-transcribe` / Groq `whisper-large-v3` / `faster-whisper`).
-5. Com `--extract-frames`, extrai frames adaptativos (1 / 2 / 3 / até `--max-frames` conforme a duração).
+5. Com `--extract-frames`, extrai frames adaptativos (1 / 2 / 3 / até `--max-frames` conforme a duração); com `--scene-frames`, ancora o 1º frame no gancho (0.5s) e prioriza mudanças de cena reais detectadas pelo `ffmpeg`.
 6. Com `--fetch-comments`, coleta comentários via `instaloader` (falha não fatal). Adicione `--fetch-replies` para capturar threads `reply_to`.
-7. Roda text mining e sentimento locais (Unicode: PT-BR/EN/AR/etc.), extrai `@menções` e persiste snapshots/arestas em `<output-dir>/reels.db` (use `--export-sna` para gerar `sna_report.md`, `sna_edges.csv` e `sna_graph.json`).
+7. Mede ritmo (`scene_cuts`, `cuts_per_min`, `first_cut_sec`, `leading_silence_sec`, `wpm`), estatística (IC Wilson 95%, `comment_to_like_ratio`, índice de controvérsia, deduplicação Jaccard), text mining/sentimento (Unicode), `@menções` e persiste snapshots/arestas em `<output-dir>/reels.db` (`--export-sna` gera `sna_report.md` com PageRank, TF-IDF e outliers MAD, além de `sna_edges.csv` e `sna_graph.json`).
 8. Com `--analyze-llm`, pede o resumo qualitativo (`gpt-6-luna` ou Groq) em PT-BR com amostra balanceada de comentários (top likes, negativos, positivos e perguntas).
 9. Grava `SHORTCODE.md`, `SHORTCODE.json`, `index.json`, `processed.json` e o digest do dia.
 

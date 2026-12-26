@@ -11,7 +11,14 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from .http import HttpError, post_json
-from .models import ReelComment
+from .models import ReelComment, utc_now_iso
+from .stats import (
+    age_adjusted_velocity,
+    controversy_index,
+    deduplicate_comments,
+    speech_wpm,
+    wilson_interval,
+)
 
 URL_RE = re.compile(r"https?://\S+|www\.\S+", re.IGNORECASE)
 HASHTAG_RE = re.compile(r"#([\wÀ-ÿ]+)", re.UNICODE)
@@ -196,19 +203,26 @@ def analyze_creative(
     analyze_llm: bool = False,
     llm_fn=None,
     frames: Iterable[str | Path] | None = None,
+    duration: float | None = None,
+    likes: int | None = None,
+    comment_count: int | None = None,
+    published_at: str | None = None,
+    captured_at: str | None = None,
+    media_metrics: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     comment_list = list(comments or [])
+    unique_comments, duplicate_comments_filtered = deduplicate_comments(comment_list)
     frame_list = [Path(frame) for frame in (frames or [])]
     content_parts = [part for part in (caption or "", transcript or "") if part]
     content_text = "\n".join(content_parts)
-    comment_texts = [comment.text for comment in comment_list if comment.text]
+    comment_texts = [comment.text for comment in unique_comments if comment.text]
 
     content_mining = mine_segments(content_parts)
     comment_mining = mine_segments(comment_texts) if comment_texts else None
     all_mining = (
         mine_segments(content_parts + comment_texts) if comment_texts else content_mining
     )
-    questions = extract_audience_questions(comment_list)
+    questions = extract_audience_questions(unique_comments)
     content_sentiment = score_sentiment(content_text)
     comment_items = [
         {
@@ -217,15 +231,48 @@ def analyze_creative(
             "likes": comment.likes,
             **score_sentiment(comment.text),
         }
-        for comment in comment_list
+        for comment in unique_comments
     ]
     comment_sentiment = aggregate_sentiment(comment_items) if comment_items else None
     overall_source = comment_items if comment_items else (
         [content_sentiment] if content_text.strip() else []
     )
+    sentiment_summary = aggregate_sentiment(overall_source) if overall_source else empty_sentiment()
     comment_ctas = detect_cta_triggers("\n".join(comment_texts)) if comment_texts else []
     content_mentions = extract_mentions(content_text)
     all_mentions = _unique(content_mentions + extract_mentions("\n".join(comment_texts)))
+
+    sample_n = int(sentiment_summary.get("sample_size") or 0)
+    pos_count = int((sentiment_summary.get("positive") or {}).get("count") or 0)
+    neg_count = int((sentiment_summary.get("negative") or {}).get("count") or 0)
+    neg_pct = float((sentiment_summary.get("negative") or {}).get("percent") or 0.0)
+    reply_count = sum(1 for comment in unique_comments if comment.is_reply)
+    reply_ratio = (reply_count / len(unique_comments)) if unique_comments else 0.0
+    effective_comment_count = comment_count if comment_count is not None else (
+        len(comment_list) if comment_list else None
+    )
+    wpm = speech_wpm(transcript, duration)
+    media_info = dict(media_metrics or {})
+    if wpm is not None:
+        media_info["wpm"] = wpm
+    stats_payload: dict[str, Any] = {
+        "duplicate_comments_filtered": duplicate_comments_filtered,
+        "positive_wilson_95": wilson_interval(pos_count, sample_n),
+        "negative_wilson_95": wilson_interval(neg_count, sample_n),
+        "controversy": controversy_index(
+            comment_count=effective_comment_count,
+            likes=likes,
+            negative_percent=neg_pct if comment_sentiment else 0.0,
+            reply_ratio=reply_ratio,
+        ),
+        "age_velocity": age_adjusted_velocity(
+            likes=likes,
+            comment_count=effective_comment_count,
+            published_at=published_at,
+            captured_at=captured_at or utc_now_iso(),
+        ),
+        "wpm": wpm,
+    }
 
     payload: dict[str, Any] = {
         "keywords": all_mining["keywords"],
@@ -241,7 +288,9 @@ def analyze_creative(
         "audience_questions": questions,
         "content_sentiment": content_sentiment,
         "comment_sentiment": comment_sentiment,
-        "sentiment": aggregate_sentiment(overall_source) if overall_source else empty_sentiment(),
+        "sentiment": sentiment_summary,
+        "media": media_info,
+        "stats": stats_payload,
         "llm": None,
         "llm_error": None,
     }
@@ -653,6 +702,29 @@ def _llm_prompt(
             f"({pos} positivos / {neu} neutros / {neg} negativos); "
             f"amostra abaixo: {len(sample)} (prioriza likes, negativos, positivos e perguntas).\n"
         )
+    media_info = analytics.get("media") or {}
+    stats_info = analytics.get("stats") or {}
+    measured_bits: list[str] = []
+    if media_info.get("scene_cuts") is not None:
+        measured_bits.append(
+            f"cortes={media_info['scene_cuts']} ({media_info.get('cuts_per_min')} cortes/min, "
+            f"1º corte={media_info.get('first_cut_sec')}s, ritmo={media_info.get('pacing_label')})"
+        )
+    if media_info.get("leading_silence_sec") is not None:
+        measured_bits.append(f"silêncio_inicial={media_info['leading_silence_sec']}s")
+    if stats_info.get("wpm") is not None:
+        measured_bits.append(f"fala={stats_info['wpm']} WPM")
+    controversy = stats_info.get("controversy") or {}
+    if controversy.get("score") is not None:
+        measured_bits.append(
+            f"controvérsia={controversy['score']}/100 ({controversy.get('level')}, "
+            f"comments/likes={controversy.get('comment_to_like_ratio')})"
+        )
+    metrics_note = (
+        f"Métricas objetivas medidas: {'; '.join(measured_bits)}.\n"
+        if measured_bits
+        else ""
+    )
     vision_note = (
         "Há frames do Reel anexados. Descreva o gancho visual, o texto na tela e o ritmo.\n"
         if has_frames
@@ -666,6 +738,7 @@ def _llm_prompt(
         f"Palavras-chave: {keywords or 'n/d'}\n"
         f"Sentimento local: {sentiment.get('overall_label')} "
         f"(score {sentiment.get('average_score')})\n"
+        f"{metrics_note}"
         f"{vision_note}"
         "Gere um resumo curto e acionável para replicar o criativo. "
         "Responda o JSON de análise em português (PT-BR)."
