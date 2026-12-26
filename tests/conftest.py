@@ -74,7 +74,7 @@ class FakeTranscript:
     def __init__(self, text: str = "ola mundo da transcricao", provider: str = "openai"):
         self.text = text
         self.provider = provider
-        self.model = "whisper-1"
+        self.model = "gpt-transcribe"
         self.language = "pt"
 
 

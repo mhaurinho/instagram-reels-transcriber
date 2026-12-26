@@ -18,7 +18,7 @@ def _record(shortcode: str, views: int, likes: int, author: str = "a") -> ReelRe
         ),
         transcript=f"transcript {shortcode}",
         provider="openai",
-        model="whisper-1",
+        model="gpt-transcribe",
         language="pt",
     )
 

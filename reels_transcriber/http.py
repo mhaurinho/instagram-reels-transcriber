@@ -54,7 +54,7 @@ def post_multipart(
     url: str,
     *,
     headers: dict[str, str],
-    fields: dict[str, str],
+    fields: dict[str, str | list[str]],
     files: dict[str, tuple[str, bytes, str]],
     timeout: int = 180,
 ) -> dict[str, Any]:
@@ -82,18 +82,20 @@ def post_multipart(
 
 
 def encode_multipart(
-    fields: dict[str, str],
+    fields: dict[str, str | list[str]],
     files: dict[str, tuple[str, bytes, str]],
 ) -> tuple[bytes, str]:
     boundary = uuid.uuid4().hex
     chunks: list[bytes] = []
     for name, value in fields.items():
-        chunks.append(f"--{boundary}\r\n".encode("utf-8"))
-        chunks.append(
-            f'Content-Disposition: form-data; name="{name}"\r\n\r\n'.encode("utf-8")
-        )
-        chunks.append(value.encode("utf-8"))
-        chunks.append(b"\r\n")
+        values = value if isinstance(value, list) else [value]
+        for item in values:
+            chunks.append(f"--{boundary}\r\n".encode("utf-8"))
+            chunks.append(
+                f'Content-Disposition: form-data; name="{name}"\r\n\r\n'.encode("utf-8")
+            )
+            chunks.append(str(item).encode("utf-8"))
+            chunks.append(b"\r\n")
     for name, (filename, content, mime) in files.items():
         chunks.append(f"--{boundary}\r\n".encode("utf-8"))
         chunks.append(

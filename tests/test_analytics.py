@@ -1,9 +1,13 @@
 from reels_transcriber.analytics import (
+    DEFAULT_OPENAI_CHAT_MODEL,
+    _llm_prompt,
+    _resolve_llm_provider,
     analyze_creative,
     detect_cta_triggers,
     extract_audience_questions,
     mine_text,
     score_sentiment,
+    summarize_with_llm,
 )
 from reels_transcriber.comments import comment_from_instaloader, fetch_reel_comments
 from reels_transcriber.models import ReelComment
@@ -87,6 +91,71 @@ def test_analyze_creative_scores_comments_separately():
     assert -1.0 <= sentiment["average_score"] <= 1.0
     assert analytics["audience_questions"][0]["author"] == "duvida"
     assert analytics["comments"]["keywords"]
+
+
+def test_openai_chat_default_model_is_gpt_6_luna(monkeypatch):
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_CHAT_MODEL", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    provider, _key, _url, model = _resolve_llm_provider()
+    assert DEFAULT_OPENAI_CHAT_MODEL == "gpt-6-luna"
+    assert provider == "openai"
+    assert model == "gpt-6-luna"
+
+
+def test_openai_chat_model_override(monkeypatch):
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setenv("OPENAI_CHAT_MODEL", "gpt-4o-mini")
+    _provider, _key, _url, model = _resolve_llm_provider()
+    assert model == "gpt-4o-mini"
+
+
+def test_llm_prompt_asks_for_pt_br_json():
+    prompt = _llm_prompt("caption", "transcript", [], {"keywords": [], "sentiment": {}})
+    assert "PT-BR" in prompt
+    assert "português" in prompt.lower()
+
+
+def test_summarize_with_llm_uses_gpt_6_luna_and_asks_pt_br(monkeypatch):
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_CHAT_MODEL", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    captured = {}
+
+    def fake_post_json(url, payload, headers=None, timeout=None):
+        captured["url"] = url
+        captured["payload"] = payload
+        return {
+            "choices": [
+                {
+                    "message": {
+                        "content": (
+                            '{"hook_analysis":"gancho direto",'
+                            '"audience_sentiment_summary":"positivo",'
+                            '"top_objections":["preço"],'
+                            '"creative_angles":["tutorial"]}'
+                        )
+                    }
+                }
+            ]
+        }
+
+    monkeypatch.setattr("reels_transcriber.analytics.post_json", fake_post_json)
+    result = summarize_with_llm(
+        caption="caption",
+        transcript="transcript",
+        comments=[],
+        analytics={"keywords": [], "sentiment": {}},
+    )
+    system = captured["payload"]["messages"][0]["content"]
+    user = captured["payload"]["messages"][1]["content"]
+    assert captured["payload"]["model"] == "gpt-6-luna"
+    assert "PT-BR" in system
+    assert "hook_analysis" in system
+    assert "PT-BR" in user
+    assert result["model"] == "gpt-6-luna"
+    assert result["hook_analysis"] == "gancho direto"
 
 
 def test_analyze_llm_failure_does_not_break_local_analytics():

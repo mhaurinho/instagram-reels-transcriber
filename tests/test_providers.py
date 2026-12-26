@@ -4,7 +4,9 @@ from pathlib import Path
 import pytest
 
 from reels_transcriber.transcribe import (
+    DEFAULT_OPENAI_MODEL,
     TranscriptionError,
+    default_model_for,
     resolve_provider,
     transcribe_groq,
     transcribe_local,
@@ -55,9 +57,69 @@ def test_openai_mocked_http(monkeypatch, tmp_path: Path):
         return FakeResponse({"text": "transcricao openai", "language": "pt"})
 
     monkeypatch.setattr("reels_transcriber.http.urlopen", fake_urlopen)
-    result = transcribe_openai(audio, model="whisper-1", language="pt")
+    result = transcribe_openai(audio, model="gpt-transcribe", language="pt")
     assert result.text == "transcricao openai"
     assert result.provider == "openai"
+    assert result.model == "gpt-transcribe"
+
+
+def test_openai_default_model_is_gpt_transcribe(monkeypatch):
+    monkeypatch.delenv("OPENAI_WHISPER_MODEL", raising=False)
+    assert DEFAULT_OPENAI_MODEL == "gpt-transcribe"
+    assert default_model_for("openai") == "gpt-transcribe"
+
+
+def test_openai_model_override_via_env_and_flag(monkeypatch):
+    monkeypatch.setenv("OPENAI_WHISPER_MODEL", "whisper-1")
+    assert default_model_for("openai") == "whisper-1"
+    assert default_model_for("openai", override="gpt-4o-mini-transcribe") == "gpt-4o-mini-transcribe"
+
+
+def test_openai_gpt_transcribe_sends_languages_array(monkeypatch, tmp_path: Path):
+    audio = tmp_path / "audio.mp3"
+    audio.write_bytes(b"ID3fake")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    captured = {}
+
+    def fake_urlopen(request, timeout=None):
+        captured["body"] = request.data.decode("utf-8", errors="replace")
+        return FakeResponse({"text": "ola", "languages": [{"code": "pt"}]})
+
+    monkeypatch.setattr("reels_transcriber.http.urlopen", fake_urlopen)
+    result = transcribe_openai(audio, model="gpt-transcribe", language="pt")
+    assert 'name="languages[]"' in captured["body"]
+    assert 'name="language"' not in captured["body"]
+    assert result.language == "pt"
+
+
+def test_openai_gpt_transcribe_reads_detected_languages(monkeypatch, tmp_path: Path):
+    audio = tmp_path / "audio.mp3"
+    audio.write_bytes(b"ID3fake")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+
+    def fake_urlopen(request, timeout=None):
+        return FakeResponse({"text": "ola", "languages": [{"code": "pt"}]})
+
+    monkeypatch.setattr("reels_transcriber.http.urlopen", fake_urlopen)
+    result = transcribe_openai(audio, model="gpt-transcribe")
+    assert result.language == "pt"
+
+
+def test_openai_legacy_whisper_keeps_language_field(monkeypatch, tmp_path: Path):
+    audio = tmp_path / "audio.mp3"
+    audio.write_bytes(b"ID3fake")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    captured = {}
+
+    def fake_urlopen(request, timeout=None):
+        captured["body"] = request.data.decode("utf-8", errors="replace")
+        return FakeResponse({"text": "ola", "language": "pt"})
+
+    monkeypatch.setattr("reels_transcriber.http.urlopen", fake_urlopen)
+    result = transcribe_openai(audio, model="whisper-1", language="pt")
+    assert 'name="language"' in captured["body"]
+    assert 'name="languages[]"' not in captured["body"]
+    assert result.model == "whisper-1"
 
 
 def test_groq_mocked_http(monkeypatch, tmp_path: Path):
