@@ -12,7 +12,7 @@ from .models import TranscriptResult
 OPENAI_TRANSCRIBE_URL = "https://api.openai.com/v1/audio/transcriptions"
 GROQ_TRANSCRIBE_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
 
-DEFAULT_OPENAI_MODEL = "whisper-1"
+DEFAULT_OPENAI_MODEL = "gpt-transcribe"
 DEFAULT_GROQ_MODEL = "whisper-large-v3"
 DEFAULT_LOCAL_MODEL = "base"
 
@@ -156,6 +156,26 @@ def transcribe_local(
     return TranscriptResult(text=text, provider="local", model=model, language=detected)
 
 
+def _openai_uses_languages_field(model: str) -> bool:
+    """gpt-transcribe espera `languages[]`; modelos legados ainda usam `language`."""
+    normalized = (model or "").strip().lower()
+    return normalized == "gpt-transcribe" or normalized.startswith("gpt-transcribe-")
+
+
+def _detected_language(payload: dict, fallback: str | None) -> str | None:
+    language = payload.get("language") or fallback
+    if language:
+        return str(language)
+    languages = payload.get("languages") or []
+    if not languages:
+        return None
+    first = languages[0]
+    if isinstance(first, dict):
+        code = first.get("code")
+        return str(code) if code else None
+    return str(first) if first else None
+
+
 def _transcribe_openai_compatible(
     audio_path: Path,
     *,
@@ -165,9 +185,12 @@ def _transcribe_openai_compatible(
     language: str | None,
     provider: str,
 ) -> TranscriptResult:
-    fields = {"model": model, "response_format": "json"}
+    fields: dict[str, str | list[str]] = {"model": model, "response_format": "json"}
     if language:
-        fields["language"] = language
+        if provider == "openai" and _openai_uses_languages_field(model):
+            fields["languages[]"] = [language]
+        else:
+            fields["language"] = language
     mime = "audio/mpeg" if audio_path.suffix.lower() == ".mp3" else "application/octet-stream"
     try:
         payload = post_multipart(
@@ -180,12 +203,12 @@ def _transcribe_openai_compatible(
         raise TranscriptionError(str(exc)) from exc
 
     text = str(payload.get("text") or "").strip()
-    detected = payload.get("language") or language
+    detected = _detected_language(payload, language)
     return TranscriptResult(
         text=text,
         provider=provider,
         model=model,
-        language=str(detected) if detected else None,
+        language=detected,
     )
 
 

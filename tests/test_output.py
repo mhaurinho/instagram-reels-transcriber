@@ -15,7 +15,7 @@ def test_markdown_contains_frontmatter_caption_and_transcript(sample_metadata):
         metadata=sample_metadata,
         transcript="Texto falado no reel",
         provider="openai",
-        model="whisper-1",
+        model="gpt-transcribe",
         language="pt",
         frames=["output/ABC123xyz/frames/frame_01.jpg"],
     )

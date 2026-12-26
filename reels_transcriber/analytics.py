@@ -101,7 +101,7 @@ NEGATIVE_EMOJIS = {"😡", "👎", "😢", "😭", "💔", "😠", "🤮", "😒
 
 OPENAI_CHAT_URL = "https://api.openai.com/v1/chat/completions"
 GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions"
-DEFAULT_OPENAI_CHAT_MODEL = "gpt-4o-mini"
+DEFAULT_OPENAI_CHAT_MODEL = "gpt-6-luna"
 DEFAULT_GROQ_CHAT_MODEL = "llama-3.1-8b-instant"
 
 
@@ -317,8 +317,9 @@ def summarize_with_llm(
             {
                 "role": "system",
                 "content": (
-                    "Você analisa criativos de Reels. Responda só JSON com as chaves "
-                    "hook_analysis, audience_sentiment_summary, top_objections, creative_angles."
+                    "Você analisa criativos de Reels. Responda só JSON em português (PT-BR) "
+                    "com as chaves hook_analysis, audience_sentiment_summary, top_objections, "
+                    "creative_angles. Os valores de texto devem estar em português do Brasil."
                 ),
             },
             {"role": "user", "content": prompt},
@@ -377,7 +378,8 @@ def _llm_prompt(
         f"Palavras-chave: {keywords or 'n/d'}\n"
         f"Sentimento local: {sentiment.get('overall_label')} "
         f"(score {sentiment.get('average_score')})\n"
-        "Gere um resumo curto e acionável para replicar o criativo."
+        "Gere um resumo curto e acionável para replicar o criativo. "
+        "Responda o JSON de análise em português (PT-BR)."
     )
 
 

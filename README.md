@@ -17,6 +17,114 @@ Feito para criadores de conteúdo e para agentes de IA (Hermes / OpenClaw) em VP
 - Faz text mining e sentimento locais (PT-BR + EN) em caption + transcript, e nos comentários se `--fetch-comments` estiver ativo
 - Resume o criativo com LLM só se você passar `--analyze-llm`
 
+## Como funciona (passo a passo)
+
+1. **Resolução de alvos.** O CLI aceita uma URL de Reel/Post, uma lista (`--file`) ou `@perfis` (`--profile` / `--profiles-file`). Reels já presentes em `processed.json` (ou já gravados em `output/`) são pulados, então a rotina seguinte só busca o que é novo.
+2. **Download de vídeo + áudio.** `yt-dlp` baixa a mídia. `--delay` (padrão `3.0`) pausa entre chamadas ao Instagram. Cookies de conta secundária são opcionais e entram com `--cookies` ou `IG_COOKIES_FILE`.
+3. **Duração real.** Se o Instagram/yt-dlp não informar a duração (ou o valor for `<= 0`), o pipeline lê o arquivo com `ffprobe` e grava `metadata.duration`.
+4. **Transcrição de áudio.** O padrão `--provider auto` usa Groq (`whisper-large-v3`), OpenAI (`gpt-transcribe`) ou `faster-whisper` local, nessa ordem, conforme a chave/instalação disponível.
+5. **Frames adaptativos.** Com `--extract-frames`, o `ffmpeg` salva imagens para ler texto na tela com visão: 1 frame abaixo de 4s, 2 frames entre 4s e 8s, 3 frames entre 8s e 15s, e até `--max-frames` a partir de 15s.
+6. **Comentários opcionais.** `--fetch-comments` coleta a amostra com `instaloader`. A falha (login, bloqueio, rate-limit) **não é fatal**: o CLI grava `comments_error` e segue.
+7. **Text mining e sentimento locais.** Sempre sobre caption + transcript, em PT-BR/EN: palavras-chave, bigramas, hashtags, CTAs, perguntas da audiência e polaridade (positivo / neutro / negativo).
+8. **Análise qualitativa opcional.** `--analyze-llm` faz uma chamada curta com `gpt-6-luna` (OpenAI) ou o modelo Groq configurado e grava `hook_analysis`, `audience_sentiment_summary`, `top_objections` e `creative_angles` em PT-BR.
+9. **Arquivos gerados.** Para cada Reel: `SHORTCODE.md` e `SHORTCODE.json`. No diretório de saída: `index.json`, `processed.json` e, quando houver Reels novos, `digest-YYYY-MM-DD.md` / `.json`.
+
+## Formato ideal de output
+
+### A) O que o CLI grava
+
+Exemplo curto de `SHORTCODE.md` (o mesmo bloco aparece no `digest-YYYY-MM-DD.md`, com headings `###`):
+
+```markdown
+---
+shortcode: C8kLmN2pQrs
+url: https://www.instagram.com/reel/C8kLmN2pQrs/
+author: studiocriativo
+published_at: 2026-12-20
+views: 48200
+likes: 3100
+comments: 186
+duration: 18.4
+provider: openai
+model: gpt-transcribe
+language: pt
+transcript_is_short: false
+frames:
+  - output/C8kLmN2pQrs/frames/frame_01.jpg
+---
+
+# @studiocriativo — C8kLmN2pQrs
+
+- URL: https://www.instagram.com/reel/C8kLmN2pQrs/
+- Publicado em: 2026-12-20
+- Métricas: 48200 views, 3100 likes, 186 comentários, 18.4s
+
+## Caption
+
+O gancho que segura o Reel nos 2 primeiros segundos. Comenta QUERO e salva. #reels #copy
+
+## Transcript
+
+Se o seu Reel perde gente no primeiro segundo, o problema quase nunca é o tema. É o gancho. Olha essa abertura: pergunta direta, texto grande na tela e corte seco.
+
+## Frames
+
+- `output/C8kLmN2pQrs/frames/frame_01.jpg`
+
+## Análise de texto e sentimento
+
+- Palavras-chave: gancho, reel, primeiro, segundo, tela
+- Bigramas: primeiro segundo, texto grande
+- Hashtags: #reels, #copy
+- CTAs: comenta, salva
+- Sentimento: positive (score 0.42; +61.0% / ~33.0% / -6.0%)
+- Perguntas da audiência:
+  - como eu escrevo o gancho? (24 likes)
+- Gancho (LLM): Abre com uma pergunta direta e texto grande na tela.
+- Sentimento (LLM): A audiência reage bem e pede o passo a passo.
+- Objeções: medo de parecer clickbait
+- Ângulos: tutorial rápido; antes/depois da abertura
+
+## Comentários em destaque
+
+- @ana (24 likes): como eu escrevo o gancho?
+- @bia (11 likes): salvei pra testar amanhã
+```
+
+No digest, o mesmo conteúdo entra ordenado por views/likes/comentários, com um bloco `## N. @autor — SHORTCODE` por Reel novo.
+
+### B) O que o agente devolve ao criador
+
+Depois de ler o digest, o agente deve entregar, para cada Reel de referência, um bloco pronto para replicar o criativo no nicho do usuário:
+
+```markdown
+## Diagnóstico do Reel
+- Referência: @studiocriativo — https://www.instagram.com/reel/C8kLmN2pQrs/
+- Métricas: 48200 views, 3100 likes, 186 comentários, 18.4s
+- Por que funcionou: gancho nos 2 primeiros segundos + texto na tela + CTA de comentário
+
+## Gancho visual/falado
+- Falado: "Se o seu Reel perde gente no primeiro segundo, o problema quase nunca é o tema."
+- Visual: pergunta grande na tela + corte seco
+
+## Formato
+Talking head + texto na tela, ritmo rápido, 15–20s
+
+## CTA + sinais dos comentários/sentimento
+- CTA original: "Comenta QUERO e salva"
+- Sentimento: positivo
+- Pergunta recorrente: "como eu escrevo o gancho?"
+- Objeção: medo de parecer clickbait
+
+## Roteiro replicável (adaptado ao nicho)
+1. Gancho visual + falado no primeiro segundo, no vocabulário do nicho
+2. Promessa em uma frase
+3. Um exemplo concreto
+4. CTA no mesmo estilo (comentário, save ou DM)
+```
+
+Não invente métricas. Use só o que estiver nos arquivos gerados.
+
 ## Início rápido
 
 ```bash
@@ -47,8 +155,10 @@ reels-transcriber --help
 O padrão é `--provider auto`:
 
 1. **Groq** — se `GROQ_API_KEY` existir. Rápido e amigável ao free tier. Modelo padrão: `whisper-large-v3`.
-2. **OpenAI** — se `OPENAI_API_KEY` existir. Modelo padrão: `whisper-1` (também aceita `gpt-4o-mini-transcribe` via `--model` ou `OPENAI_WHISPER_MODEL`).
+2. **OpenAI** — se `OPENAI_API_KEY` existir. Modelo padrão: `gpt-transcribe` (também aceita outro modelo via `--model` ou `OPENAI_WHISPER_MODEL`).
 3. **Local** — se `faster-whisper` estiver instalado. Sem chave de API.
+
+A OpenAI desliga `whisper-1`, `gpt-4o-transcribe` e `gpt-4o-mini-transcribe` em **26 de fevereiro de 2027**; o substituto oficial para arquivo é `gpt-transcribe`. Chat e visão (`--analyze-llm` e leitura de frames) usam `gpt-6-luna`, substituto de `gpt-4o`, `gpt-4o-mini`, `gpt-4.1` e `gpt-4.1-mini` a partir de **14 de janeiro de 2027**. Os modelos podem ser trocados por variável de ambiente (`OPENAI_CHAT_MODEL`, `OPENAI_WHISPER_MODEL`). Groq (`whisper-large-v3`) e o modo local (`faster-whisper`) continuam funcionando sem depender da OpenAI.
 
 ```bash
 # Groq
@@ -57,7 +167,7 @@ python3 reels.py URL --provider groq
 
 # OpenAI
 export OPENAI_API_KEY=...
-python3 reels.py URL --provider openai --model whisper-1
+python3 reels.py URL --provider openai --model gpt-transcribe
 
 # Local
 pip install faster-whisper
@@ -124,7 +234,7 @@ Há um modelo em `cookies.json.example`. Os arquivos reais estão no `.gitignore
 
 ## Frames para texto na tela
 
-Muitos Reels não têm fala. Com `--extract-frames` (e `--max-frames 4` por padrão), o `ffmpeg` salva imagens representativas e o Markdown/JSON aponta para elas. Um modelo com visão (GPT-4o e similares) consegue ler o texto na tela.
+Muitos Reels não têm fala. Com `--extract-frames` (e `--max-frames 4` por padrão), o `ffmpeg` salva imagens representativas e o Markdown/JSON aponta para elas. Um modelo com visão (`gpt-6-luna` e similares) consegue ler o texto na tela.
 
 ## Comentários, text mining e sentimento
 
@@ -140,7 +250,7 @@ python3 reels.py URL --fetch-comments --analyze-llm --cookies cookies.json
 
 `--fetch-comments` é opcional. Puxar comentários **costuma exigir `--cookies` de uma conta secundária**. Se o Instagram pedir login, bloquear ou der rate-limit, o CLI grava `comments_error` e segue com transcrição, frames e a análise de caption + transcript.
 
-`--analyze-llm` fica desligado por padrão. Se estiver ligado e existir `GROQ_API_KEY` ou `OPENAI_API_KEY`, o CLI faz **uma** chamada curta e grava `hook_analysis`, `audience_sentiment_summary`, `top_objections` e `creative_angles`. Se a API falhar, a transcrição não é perdida.
+`--analyze-llm` fica desligado por padrão. Se estiver ligado e existir `GROQ_API_KEY` ou `OPENAI_API_KEY`, o CLI faz **uma** chamada curta (OpenAI: `gpt-6-luna`, ou `OPENAI_CHAT_MODEL`) e grava `hook_analysis`, `audience_sentiment_summary`, `top_objections` e `creative_angles` em português (PT-BR). Se a API falhar, a transcrição não é perdida.
 
 ## Segurança e privacidade
 
@@ -164,8 +274,8 @@ Você é meu agente de conteúdo. Use a skill em SKILL.md do repositório instag
 5. Rode:
    python3 reels.py --profiles-file referencias.txt --limit 8 --delay 3 --extract-frames --fetch-comments --output-dir output
 6. Leia o digest mais recente em output/digest-YYYY-MM-DD.md (e o JSON correspondente).
-7. Me devolva 5 ideias de conteúdo. Para cada ideia: gancho, formato, ângulo, roteiro curto (até 8 falas) e CTA.
-8. Se a transcrição estiver vazia ou curta, leia os frames do Reel com visão computacional / GPT-4o.
+7. Me devolva 5 ideias de conteúdo. Para cada ideia: diagnóstico do Reel, gancho visual/falado, formato, CTA + sinais dos comentários/sentimento e roteiro replicável adaptado ao meu nicho.
+8. Se a transcrição estiver vazia ou curta, leia os frames do Reel com visão computacional / gpt-6-luna.
 9. Use analytics (temas, CTAs, sentimento e perguntas da audiência) quando estiver no digest.
 10. Não invente métricas. Use só o que estiver no digest.
 11. Se eu pedir rotina, sugira um cron semanal e o comando incremental (o CLI pula Reels já transcritos).

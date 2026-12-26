@@ -2,7 +2,9 @@
 
 Use esta skill quando o usuário pedir para transcrever Reels, monitorar perfis de referência no Instagram ou gerar ideias de conteúdo a partir de vídeos de terceiros.
 
-O CLI **não** usa a API oficial da Meta. Ele baixa o áudio com `yt-dlp` + `ffmpeg`, transcreve com Groq, OpenAI ou `faster-whisper`, faz text mining/sentimento local e grava Markdown/JSON.
+O CLI **não** usa a API oficial da Meta. Ele baixa o áudio com `yt-dlp` + `ffmpeg`, transcreve com Groq (`whisper-large-v3`), OpenAI (`gpt-transcribe`) ou `faster-whisper` local, faz text mining/sentimento local e grava Markdown/JSON.
+
+Os modelos da OpenAI podem ser trocados por `OPENAI_CHAT_MODEL` (padrão `gpt-6-luna`) e `OPENAI_WHISPER_MODEL` (padrão `gpt-transcribe`). Groq e o modo local continuam funcionando sem depender da OpenAI.
 
 ## Quando usar
 
@@ -83,15 +85,39 @@ O CLI:
 
 Na rotina seguinte, rode o **mesmo comando**. Só entram Reels novos.
 
+## Como funciona (resumo)
+
+1. Resolve alvos (URL, lista ou `@perfis`) e pula o que já está em `processed.json`.
+2. Baixa vídeo + áudio com `yt-dlp` (`--delay`, cookies opcionais).
+3. Lê a duração real com `ffprobe` quando o Instagram não informa.
+4. Transcreve o áudio (`gpt-transcribe` / Groq `whisper-large-v3` / `faster-whisper`).
+5. Com `--extract-frames`, extrai frames adaptativos (1 / 2 / 3 / até `--max-frames` conforme a duração).
+6. Com `--fetch-comments`, coleta comentários via `instaloader` (falha não fatal).
+7. Roda text mining e sentimento locais em PT-BR/EN.
+8. Com `--analyze-llm`, pede o resumo qualitativo (`gpt-6-luna` ou Groq) em PT-BR.
+9. Grava `SHORTCODE.md`, `SHORTCODE.json`, `index.json`, `processed.json` e o digest do dia.
+
 ## Como ler a saída
 
 1. Abra o digest mais recente: `output/digest-YYYY-MM-DD.md`.
 2. Se precisar de um Reel específico, leia `output/SHORTCODE/SHORTCODE.json`.
 3. Campos úteis: `author`, `url`, `views`, `likes`, `comments`, `caption`, `transcript`, `frames`, `transcript_is_short`, `analytics`, `comments` (lista coletada) e `comments_error`.
-4. Se `transcript_is_short` for verdadeiro ou a transcrição estiver vazia, leia os arquivos em `frames` com um modelo de visão (GPT-4o ou equivalente) para capturar texto na tela.
+4. Se `transcript_is_short` for verdadeiro ou a transcrição estiver vazia, leia os arquivos em `frames` com um modelo de visão (`gpt-6-luna` ou equivalente) para capturar texto na tela.
 5. Em `analytics`, use `keywords`, `cta_triggers`, `sentiment` e `audience_questions`. Com `--analyze-llm`, leia também `analytics.llm`.
 
 A análise de texto e sentimento roda sozinha sobre caption + transcript. `--fetch-comments` (padrão `--max-comments 50`) acrescenta a amostra da audiência. `--analyze-llm` é opcional e só chama Groq/OpenAI se houver chave.
+
+Não invente métricas. Cite só o que estiver nos arquivos.
+
+## Formato ideal de output
+
+O CLI grava `SHORTCODE.md` / `SHORTCODE.json` e o `digest-YYYY-MM-DD.md`. O agente lê esses arquivos e devolve ao criador, para cada referência:
+
+- **Diagnóstico do Reel** (métricas reais + por que funcionou)
+- **Gancho visual/falado**
+- **Formato**
+- **CTA + sinais dos comentários/sentimento**
+- **Roteiro replicável adaptado ao nicho**
 
 Não invente métricas. Cite só o que estiver nos arquivos.
 
@@ -99,11 +125,11 @@ Não invente métricas. Cite só o que estiver nos arquivos.
 
 Para cada ideia:
 
-- **Gancho** (primeira frase / texto na tela)
+- **Diagnóstico do Reel**
+- **Gancho visual/falado** (primeira frase / texto na tela)
 - **Formato** (talking head, lista, tutorial, texto + música, storytelling)
-- **Ângulo**
-- **Roteiro curto** (até 8 falas)
-- **CTA**
+- **CTA + sinais dos comentários/sentimento**
+- **Roteiro replicável** adaptado ao nicho (até 8 falas)
 - Referência: `@autor` + URL do Reel
 
 Ordene as ideias pelo engajamento dos Reels de referência quando fizer sentido.
@@ -120,8 +146,8 @@ Você é meu agente de conteúdo. Use a skill em SKILL.md do repositório instag
 5. Rode:
    python3 reels.py --profiles-file referencias.txt --limit 8 --delay 3 --extract-frames --fetch-comments --output-dir output
 6. Leia o digest mais recente em output/digest-YYYY-MM-DD.md (e o JSON correspondente).
-7. Me devolva 5 ideias de conteúdo. Para cada ideia: gancho, formato, ângulo, roteiro curto (até 8 falas) e CTA.
-8. Se a transcrição estiver vazia ou curta, leia os frames do Reel com visão computacional / GPT-4o.
+7. Me devolva 5 ideias de conteúdo. Para cada ideia: diagnóstico do Reel, gancho visual/falado, formato, CTA + sinais dos comentários/sentimento e roteiro replicável adaptado ao meu nicho.
+8. Se a transcrição estiver vazia ou curta, leia os frames do Reel com visão computacional / gpt-6-luna.
 9. Use analytics (temas, CTAs, sentimento e perguntas da audiência) quando estiver no digest.
 10. Não invente métricas. Use só o que estiver no digest.
 11. Se eu pedir rotina, sugira um cron semanal e o comando incremental (o CLI pula Reels já transcritos).

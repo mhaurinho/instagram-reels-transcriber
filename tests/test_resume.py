@@ -9,7 +9,7 @@ def test_processed_index_tracks_shortcodes(tmp_path: Path, sample_metadata):
         metadata=sample_metadata,
         transcript="texto longo o bastante para o registro",
         provider="openai",
-        model="whisper-1",
+        model="gpt-transcribe",
     )
     write_record(tmp_path, record, "both")
     processed = load_processed(tmp_path)
