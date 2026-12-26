@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Iterable
 
 from .models import ReelRecord, is_short_transcript, today_stamp, utc_now_iso
+from .output import render_analytics_markdown, render_comments_markdown
 
 
 def sort_by_engagement(records: Iterable[ReelRecord]) -> list[ReelRecord]:
@@ -37,6 +38,7 @@ def render_digest_markdown(records: Iterable[ReelRecord], *, generated_at: str |
         "3. Ângulo e promessa.",
         "4. CTA e métricas.",
         "5. Se `transcript_is_short` for verdadeiro, leia os frames listados.",
+        "6. Use temas, CTAs, sentimento e perguntas da audiência para replicar o criativo.",
         "",
     ]
     if not ranked:
@@ -75,6 +77,8 @@ def render_digest_markdown(records: Iterable[ReelRecord], *, generated_at: str |
             for frame in record.frames:
                 lines.append(f"- `{frame}`")
             lines.append("")
+        lines.extend(render_analytics_markdown(record, heading="###"))
+        lines.extend(render_comments_markdown(record, heading="###"))
     return "\n".join(lines)
 
 

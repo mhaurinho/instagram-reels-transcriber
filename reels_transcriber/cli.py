@@ -82,6 +82,22 @@ def build_parser() -> argparse.ArgumentParser:
         default=4,
         help="Quantidade máxima de frames por Reel (padrão: 4).",
     )
+    parser.add_argument(
+        "--fetch-comments",
+        action="store_true",
+        help="Coletar comentários do Reel (costuma exigir --cookies de conta secundária).",
+    )
+    parser.add_argument(
+        "--max-comments",
+        type=int,
+        default=50,
+        help="Quantidade máxima de comentários por Reel (padrão: 50).",
+    )
+    parser.add_argument(
+        "--analyze-llm",
+        action="store_true",
+        help="Pedir um resumo qualitativo opcional via Groq/OpenAI (desligado por padrão).",
+    )
     parser.add_argument("--doctor", action="store_true", help="Checar dependências e provedores.")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return parser
@@ -108,6 +124,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.max_frames <= 0:
         sys.stderr.write("--max-frames deve ser um inteiro positivo.\n")
+        return 2
+    if args.max_comments <= 0:
+        sys.stderr.write("--max-comments deve ser um inteiro positivo.\n")
         return 2
 
     try:
@@ -136,8 +155,13 @@ def main(argv: list[str] | None = None) -> int:
             cookies = load_cookies(resolved)
             print(f"Cookies carregados de {resolved.name} ({cookie_safe_summary(cookies)}).")
             print(SECONDARY_ACCOUNT_WARNING)
-        elif any(target.kind == "profile" for target in targets):
+        elif any(target.kind == "profile" for target in targets) or args.fetch_comments:
             print(SECONDARY_ACCOUNT_WARNING)
+        if args.fetch_comments:
+            print(
+                "Aviso: --fetch-comments costuma exigir cookies de uma conta secundária. "
+                "Se o Instagram bloquear, a transcrição segue e o erro fica em comments_error."
+            )
     except CookieError as exc:
         sys.stderr.write(f"{exc}\n")
         return 2
@@ -164,6 +188,9 @@ def main(argv: list[str] | None = None) -> int:
         cookies_path=cookies_path,
         limit=args.limit,
         since=since,
+        fetch_comments=args.fetch_comments,
+        max_comments=args.max_comments,
+        analyze_llm=args.analyze_llm,
     )
     result = run_pipeline(targets, config)
     ok = sum(1 for item in result.items if item.status == "ok")
