@@ -168,4 +168,6 @@ Depois do cron, o agente deve ler o digest do dia e gerar as ideias.
 - Não use `--force` a menos que o usuário peça para retranscrever.
 - Não exponha chaves, cookies ou o conteúdo de `.env`.
 - Se o download falhar por login/rate-limit, peça cookies da conta secundária.
+- Antes de pedir cookies, leia `docs/COOKIES.md`: Reels avulsos por URL não precisam de login; listar perfis em VPS pode dar 429 mesmo com cookies (plano B: links pelo navegador + `--file`); views não vêm pelo yt-dlp.
+- Nunca aceite a senha da conta no chat. O usuário exporta os cookies no próprio computador e envia por `scp`.
 - Se `comments_error` aparecer, siga com caption + transcript + analytics; peça cookies só se o usuário quiser a amostra de comentários.
