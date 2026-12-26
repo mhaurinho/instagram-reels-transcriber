@@ -27,6 +27,8 @@ from .output import (
     write_record,
 )
 from .profile import ProfileError, create_instaloader, list_profile_reels
+from .sna import export_sna
+from .store import default_db_path, save_record_to_db
 from .transcribe import TranscriptionError, transcribe_audio
 from .urls import Target, canonical_reel_url, classify_target, load_profiles_file, load_targets_file
 
@@ -56,7 +58,12 @@ class PipelineConfig:
     write_digest_files: bool = True
     fetch_comments: bool = False
     max_comments: int = 50
+    fetch_replies: bool = False
+    max_replies_per_comment: int = 5
     analyze_llm: bool = False
+    use_db: bool = True
+    db_path: Path | None = None
+    export_sna: bool = False
 
 
 @dataclass
@@ -66,6 +73,8 @@ class PipelineResult:
     provider: str | None = None
     digest_files: dict[str, str] = field(default_factory=dict)
     index_path: str | None = None
+    db_path: str | None = None
+    sna_files: dict[str, str] = field(default_factory=dict)
 
 
 def collect_targets(
@@ -232,6 +241,13 @@ def run_pipeline(
     if should_digest:
         result.digest_files = write_digest(config.output_dir, result.records)
         log(f"Digest: {result.digest_files['markdown']}")
+
+    db_file = config.db_path or default_db_path(config.output_dir)
+    if config.use_db:
+        result.db_path = str(db_file)
+    if config.export_sna and db_file.is_file():
+        result.sna_files = export_sna(db_file, config.output_dir)
+        log(f"SNA: {result.sna_files['markdown']}")
     return result
 
 
@@ -319,6 +335,9 @@ def _process_one(
                     }
                     if comments_loader is not None and fetch_comments_fn is fetch_reel_comments:
                         comment_kwargs["loader"] = comments_loader
+                    if fetch_comments_fn is fetch_reel_comments:
+                        comment_kwargs["fetch_replies"] = config.fetch_replies
+                        comment_kwargs["max_replies_per_comment"] = config.max_replies_per_comment
                     comments = list(fetch_comments_fn(metadata.shortcode, **comment_kwargs))
                 except Exception as exc:
                     # Comentários são um extra: login/rate-limit não pode derrubar o Reel.
@@ -350,6 +369,12 @@ def _process_one(
                 analytics=analytics,
             )
             files = write_record(config.output_dir, record, config.fmt)
+            if config.use_db:
+                db_file = config.db_path or default_db_path(config.output_dir)
+                try:
+                    save_record_to_db(db_file, record)
+                except Exception as exc:
+                    log(f"Aviso em {url}: falha ao gravar histórico SQLite ({exc})")
             log(f"OK {metadata.shortcode} ({record.provider})")
             return (
                 RunItem(

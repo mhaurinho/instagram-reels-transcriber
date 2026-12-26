@@ -49,6 +49,9 @@ class ReelComment:
     author: str | None = None
     likes: int | None = None
     published_at: str | None = None
+    parent_author: str | None = None
+    is_reply: bool = False
+    mentions: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
