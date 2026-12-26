@@ -2,6 +2,8 @@
 
 # Instagram Reels Transcriber
 
+![CI](https://github.com/mhaurinho/instagram-reels-transcriber/actions/workflows/ci.yml/badge.svg)
+
 CLI e skill open source para baixar e transcrever Reels do Instagram — um Reel, uma lista de URLs ou perfis de referência — e gerar notas em Markdown/JSON com caption, transcrição e métricas de engajamento.
 
 Feito para criadores de conteúdo e para agentes de IA (Hermes / OpenClaw) em VPS Linux. Não usa a API oficial da Meta, que não expõe vídeos de perfis de terceiros.
