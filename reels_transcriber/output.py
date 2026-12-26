@@ -173,7 +173,88 @@ def render_markdown(record: ReelRecord) -> str:
             lines.append(f"- `{frame}`")
             lines.append(f"  ![{meta.shortcode} frame]({Path(frame).name})")
         lines.append("")
+    lines.extend(render_analytics_markdown(record, heading="##"))
+    lines.extend(render_comments_markdown(record, heading="##"))
     return "\n".join(lines)
+
+
+def render_analytics_markdown(record: ReelRecord, *, heading: str = "##") -> list[str]:
+    analytics = record.analytics or {}
+    if not analytics:
+        return []
+    sentiment = analytics.get("sentiment") or {}
+    lines = [f"{heading} Análise de texto e sentimento", ""]
+    keywords = _join_terms(analytics.get("keywords"))
+    bigrams = _join_terms(analytics.get("bigrams"))
+    hashtags = ", ".join(analytics.get("hashtags") or []) or "n/d"
+    ctas = ", ".join(analytics.get("cta_triggers") or []) or "n/d"
+    lines.append(f"- Palavras-chave: {keywords}")
+    lines.append(f"- Bigramas: {bigrams}")
+    lines.append(f"- Hashtags: {hashtags}")
+    lines.append(f"- CTAs: {ctas}")
+    if sentiment:
+        lines.append(
+            "- Sentimento: "
+            f"{sentiment.get('overall_label', 'neutral')} "
+            f"(score {sentiment.get('average_score', 0)}; "
+            f"+{((sentiment.get('positive') or {}).get('percent', 0))}% / "
+            f"~{((sentiment.get('neutral') or {}).get('percent', 0))}% / "
+            f"-{((sentiment.get('negative') or {}).get('percent', 0))}%)"
+        )
+    questions = analytics.get("audience_questions") or []
+    if questions:
+        lines.append("- Perguntas da audiência:")
+        for question in questions[:5]:
+            likes = question.get("likes")
+            suffix = f" ({likes} likes)" if likes is not None else ""
+            lines.append(f"  - {question.get('text')}{suffix}")
+    llm = analytics.get("llm") or {}
+    if llm:
+        if llm.get("hook_analysis"):
+            lines.append(f"- Gancho (LLM): {llm['hook_analysis']}")
+        if llm.get("audience_sentiment_summary"):
+            lines.append(f"- Sentimento (LLM): {llm['audience_sentiment_summary']}")
+        objections = llm.get("top_objections") or []
+        if objections:
+            lines.append("- Objeções: " + "; ".join(objections))
+        angles = llm.get("creative_angles") or []
+        if angles:
+            lines.append("- Ângulos: " + "; ".join(angles))
+    if analytics.get("llm_error"):
+        lines.append(f"- Aviso LLM: {analytics['llm_error']}")
+    lines.append("")
+    return lines
+
+
+def render_comments_markdown(record: ReelRecord, *, heading: str = "##") -> list[str]:
+    if not record.comments and not record.comments_error:
+        return []
+    lines = [f"{heading} Comentários em destaque", ""]
+    if record.comments_error:
+        lines.append(f"_Não foi possível coletar comentários: {record.comments_error}_")
+        lines.append("")
+    ranked = sorted(record.comments, key=lambda item: item.likes or 0, reverse=True)
+    for comment in ranked[:8]:
+        author = f"@{comment.author}" if comment.author else "anônimo"
+        likes = f"{comment.likes} likes" if comment.likes is not None else "likes n/d"
+        date = f", {comment.published_at}" if comment.published_at else ""
+        lines.append(f"- {author} ({likes}{date}): {comment.text}")
+    if ranked:
+        lines.append("")
+    return lines
+
+
+def _join_terms(items: Any) -> str:
+    if not items:
+        return "n/d"
+    labels = []
+    for item in items[:8]:
+        if isinstance(item, dict):
+            labels.append(str(item.get("term") or ""))
+        else:
+            labels.append(str(item))
+    cleaned = [label for label in labels if label]
+    return ", ".join(cleaned) if cleaned else "n/d"
 
 
 def render_json(record: ReelRecord) -> str:

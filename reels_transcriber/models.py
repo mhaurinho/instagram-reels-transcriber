@@ -44,6 +44,17 @@ class TranscriptResult:
 
 
 @dataclass
+class ReelComment:
+    text: str
+    author: str | None = None
+    likes: int | None = None
+    published_at: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
 class ReelRecord:
     metadata: ReelMetadata
     transcript: str
@@ -52,6 +63,9 @@ class ReelRecord:
     language: str | None = None
     transcribed_at: str = field(default_factory=utc_now_iso)
     frames: list[str] = field(default_factory=list)
+    comments: list[ReelComment] = field(default_factory=list)
+    comments_error: str | None = None
+    analytics: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         data = self.metadata.to_dict()
@@ -64,6 +78,9 @@ class ReelRecord:
                 "transcribed_at": self.transcribed_at,
                 "frames": list(self.frames),
                 "transcript_is_short": is_short_transcript(self.transcript),
+                "comments": [comment.to_dict() for comment in self.comments],
+                "comments_error": self.comments_error,
+                "analytics": dict(self.analytics),
             }
         )
         return data

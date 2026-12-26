@@ -11,6 +11,32 @@ def test_frame_timestamps_spread_across_duration():
     assert stamps == sorted(stamps)
 
 
+def test_frame_timestamps_keeps_legacy_edge_cases():
+    assert frame_timestamps(12.0, 0) == []
+    assert frame_timestamps(12.0, -1) == []
+    assert frame_timestamps(None, 4) == [0.0]
+
+
+def test_frame_timestamps_adapt_count_for_short_reels():
+    short = frame_timestamps(2.5, 4)
+    assert short == [1.25]
+    assert frame_timestamps(3.9, 1) == [1.95]
+    assert frame_timestamps(3.0, 0) == []
+
+    medium_short = frame_timestamps(6.0, 4)
+    assert len(medium_short) == 2
+    assert medium_short == frame_timestamps(6.0, 2)
+
+    medium = frame_timestamps(10.0, 4)
+    assert len(medium) == 3
+    assert medium == frame_timestamps(10.0, 3)
+
+    assert len(frame_timestamps(15.0, 4)) == 4
+    assert len(frame_timestamps(20.0, 4)) == 4
+    assert len(frame_timestamps(6.0, 1)) == 1
+    assert len(frame_timestamps(10.0, 2)) == 2
+
+
 def test_extract_frames_invokes_ffmpeg(monkeypatch, tmp_path: Path):
     media = tmp_path / "video.mp4"
     media.write_bytes(b"fake")

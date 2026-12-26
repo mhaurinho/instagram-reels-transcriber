@@ -17,6 +17,39 @@ class HttpError(RuntimeError):
         self.body = body
 
 
+def post_json(
+    url: str,
+    payload: dict[str, Any],
+    *,
+    headers: dict[str, str],
+    timeout: int = 60,
+) -> dict[str, Any]:
+    body = json.dumps(payload).encode("utf-8")
+    request_headers = dict(headers)
+    request_headers.setdefault("Content-Type", "application/json")
+    request = Request(url, data=body, headers=request_headers, method="POST")
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            raw = response.read()
+    except HTTPError as exc:
+        error_body = exc.read().decode("utf-8", errors="replace")
+        raise HttpError(
+            f"HTTP {exc.code} em {url}: {_safe_error_excerpt(error_body)}",
+            status=exc.code,
+            body=error_body,
+        ) from exc
+    except URLError as exc:
+        raise HttpError(f"Falha de rede em {url}: {exc.reason}") from exc
+
+    try:
+        parsed = json.loads(raw.decode("utf-8"))
+    except json.JSONDecodeError as exc:
+        raise HttpError(f"Resposta JSON inválida de {url}") from exc
+    if not isinstance(parsed, dict):
+        raise HttpError(f"Resposta JSON inesperada de {url}")
+    return parsed
+
+
 def post_multipart(
     url: str,
     *,

@@ -12,11 +12,22 @@ class FrameExtractionError(RuntimeError):
 
 
 def frame_timestamps(duration: float | None, max_frames: int) -> list[float]:
-    count = max(1, int(max_frames))
+    if max_frames <= 0:
+        return []
     if duration is None or duration <= 0:
         return [0.0]
+
+    count = int(max_frames)
+    # Reels curtos rendem frames quase idênticos se amostrarmos demais.
+    if duration < 4.0:
+        count = min(count, 1)
+    elif duration < 8.0:
+        count = min(count, 2)
+    elif duration < 15.0:
+        count = min(count, 3)
+
     if count == 1:
-        return [round(duration / 2.0, 3)]
+        return [round(duration * 0.5, 3)]
     # Sample interior points so we avoid black first/last frames when possible.
     stamps = [duration * (index + 1) / (count + 1) for index in range(count)]
     return [round(max(0.0, min(duration, stamp)), 3) for stamp in stamps]

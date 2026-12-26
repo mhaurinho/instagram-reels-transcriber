@@ -14,6 +14,8 @@ Feito para criadores de conteúdo e para agentes de IA (Hermes / OpenClaw) em VP
 - Pula Reels já transcritos, então a rotina semanal só busca o que é novo
 - Gera `digest-YYYY-MM-DD.md` e `.json` ordenados por engajamento, prontos para um agente extrair ideias
 - Extrai frames (`--extract-frames`) quando o Reel é só música + texto na tela
+- Faz text mining e sentimento locais (PT-BR + EN) em caption + transcript, e nos comentários se `--fetch-comments` estiver ativo
+- Resume o criativo com LLM só se você passar `--analyze-llm`
 
 ## Início rápido
 
@@ -79,7 +81,7 @@ python3 reels.py --profile @perfil --limit 8 --since 2026-01-01 --output-dir out
 # Lista de referências (modo incremental)
 cp examples/referencias.txt.example referencias.txt
 # edite referencias.txt com os @perfis reais
-python3 reels.py --profiles-file referencias.txt --limit 8 --delay 3 --extract-frames --output-dir output
+python3 reels.py --profiles-file referencias.txt --limit 8 --delay 3 --extract-frames --fetch-comments --output-dir output
 ```
 
 `--delay` (padrão `3.0`) pausa entre pedidos ao Instagram para proteger a sessão da conta secundária.
@@ -102,11 +104,11 @@ output/
   digest-2026-12-26.json
 ```
 
-O Markdown traz YAML frontmatter (URL, autor, data, views, likes, comentários, provedor, idioma) + caption + transcript. O digest junta os Reels **novos** da execução, ordenados por views/likes/comentários, para o agente ler um único arquivo.
+O Markdown traz YAML frontmatter (URL, autor, data, views, likes, comentários, provedor, idioma) + caption + transcript + seção `## Análise de texto e sentimento`. Com `--fetch-comments`, entra também `## Comentários em destaque`. O JSON do Reel inclui `analytics`, `comments` e `comments_error`. O digest junta os Reels **novos** da execução, ordenados por views/likes/comentários, e destaca temas, CTAs, sentimento e perguntas da audiência.
 
 ## Cookies e conta secundária
 
-Reels públicos muitas vezes baixam sem login. Monitorar perfil costuma exigir sessão.
+Reels públicos muitas vezes baixam sem login. Monitorar perfil e puxar comentários costumam exigir sessão.
 
 1. Use uma **conta secundária** do Instagram, nunca a conta principal da marca.
 2. Exporte cookies com a extensão Cookie-Editor (`cookies.json`) ou no formato Netscape (`cookies.txt`).
@@ -123,6 +125,22 @@ Há um modelo em `cookies.json.example`. Os arquivos reais estão no `.gitignore
 ## Frames para texto na tela
 
 Muitos Reels não têm fala. Com `--extract-frames` (e `--max-frames 4` por padrão), o `ffmpeg` salva imagens representativas e o Markdown/JSON aponta para elas. Um modelo com visão (GPT-4o e similares) consegue ler o texto na tela.
+
+## Comentários, text mining e sentimento
+
+A análise de texto roda sempre, em Python puro, sobre caption + transcript: palavras-chave, bigramas, hashtags, CTAs (`comenta`, `link na bio`, `dm`, `salva`...) e sentimento por léxico.
+
+```bash
+# Comentários (até 50 por padrão) + análise da audiência
+python3 reels.py URL --fetch-comments --max-comments 50 --cookies cookies.json
+
+# Resumo qualitativo opcional via Groq ou OpenAI
+python3 reels.py URL --fetch-comments --analyze-llm --cookies cookies.json
+```
+
+`--fetch-comments` é opcional. Puxar comentários **costuma exigir `--cookies` de uma conta secundária**. Se o Instagram pedir login, bloquear ou der rate-limit, o CLI grava `comments_error` e segue com transcrição, frames e a análise de caption + transcript.
+
+`--analyze-llm` fica desligado por padrão. Se estiver ligado e existir `GROQ_API_KEY` ou `OPENAI_API_KEY`, o CLI faz **uma** chamada curta e grava `hook_analysis`, `audience_sentiment_summary`, `top_objections` e `creative_angles`. Se a API falhar, a transcrição não é perdida.
 
 ## Segurança e privacidade
 
@@ -144,18 +162,19 @@ Você é meu agente de conteúdo. Use a skill em SKILL.md do repositório instag
 3. Configure OPENAI_API_KEY (ou GROQ_API_KEY). Se eu for monitorar perfis, use cookies de uma conta secundária em cookies.json e nunca imprima os valores.
 4. Copie examples/referencias.txt.example para referencias.txt e preencha com os perfis que eu indicar.
 5. Rode:
-   python3 reels.py --profiles-file referencias.txt --limit 8 --delay 3 --extract-frames --output-dir output
+   python3 reels.py --profiles-file referencias.txt --limit 8 --delay 3 --extract-frames --fetch-comments --output-dir output
 6. Leia o digest mais recente em output/digest-YYYY-MM-DD.md (e o JSON correspondente).
 7. Me devolva 5 ideias de conteúdo. Para cada ideia: gancho, formato, ângulo, roteiro curto (até 8 falas) e CTA.
 8. Se a transcrição estiver vazia ou curta, leia os frames do Reel com visão computacional / GPT-4o.
-9. Não invente métricas. Use só o que estiver no digest.
-10. Se eu pedir rotina, sugira um cron semanal e o comando incremental (o CLI pula Reels já transcritos).
+9. Use analytics (temas, CTAs, sentimento e perguntas da audiência) quando estiver no digest.
+10. Não invente métricas. Use só o que estiver no digest.
+11. Se eu pedir rotina, sugira um cron semanal e o comando incremental (o CLI pula Reels já transcritos).
 ```
 
 Exemplo de cron semanal (segunda, 9h):
 
 ```cron
-0 9 * * 1 cd /opt/instagram-reels-transcriber && .venv/bin/python reels.py --profiles-file referencias.txt --limit 8 --delay 3 --extract-frames --output-dir output
+0 9 * * 1 cd /opt/instagram-reels-transcriber && .venv/bin/python reels.py --profiles-file referencias.txt --limit 8 --delay 3 --extract-frames --fetch-comments --output-dir output
 ```
 
 ## Comandos úteis

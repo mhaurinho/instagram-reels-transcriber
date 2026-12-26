@@ -9,11 +9,13 @@ from datetime import date
 from pathlib import Path
 from typing import Callable
 
+from .analytics import analyze_creative
+from .comments import CommentsError, fetch_reel_comments
 from .cookies import Cookie, load_cookies, resolve_cookies_path, write_netscape_file
 from .digest import write_digest
 from .download import DownloadError, download_reel_media, merge_metadata
-from .frames import FrameExtractionError, extract_frames
-from .models import ReelMetadata, ReelRecord, RunItem
+from .frames import FrameExtractionError, extract_frames, probe_duration
+from .models import ReelComment, ReelMetadata, ReelRecord, RunItem
 from .output import (
     already_transcribed,
     is_processed,
@@ -33,6 +35,8 @@ DownloadFn = Callable[..., tuple[Path, ReelMetadata, Path]]
 TranscribeFn = Callable[..., object]
 ListProfileFn = Callable[..., list[ReelMetadata]]
 ExtractFramesFn = Callable[..., list[Path]]
+FetchCommentsFn = Callable[..., list[ReelComment]]
+AnalyzeFn = Callable[..., dict]
 
 
 @dataclass
@@ -50,6 +54,9 @@ class PipelineConfig:
     limit: int | None = None
     since: date | None = None
     write_digest_files: bool = True
+    fetch_comments: bool = False
+    max_comments: int = 50
+    analyze_llm: bool = False
 
 
 @dataclass
@@ -152,6 +159,8 @@ def run_pipeline(
     transcribe_fn: TranscribeFn = transcribe_audio,
     list_profile_fn: ListProfileFn = list_profile_reels,
     extract_frames_fn: ExtractFramesFn = extract_frames,
+    fetch_comments_fn: FetchCommentsFn = fetch_reel_comments,
+    analyze_fn: AnalyzeFn = analyze_creative,
     sleep_fn: SleepFn = time.sleep,
     log: Callable[[str], None] = print,
 ) -> PipelineResult:
@@ -184,9 +193,12 @@ def run_pipeline(
                 config,
                 processed=processed,
                 cookies_file=netscape_cookie_file,
+                cookies=cookies,
                 download_fn=download_fn,
                 transcribe_fn=transcribe_fn,
                 extract_frames_fn=extract_frames_fn,
+                fetch_comments_fn=fetch_comments_fn,
+                analyze_fn=analyze_fn,
                 log=log,
             )
             result.items.append(item)
@@ -223,9 +235,12 @@ def _process_one(
     *,
     processed: dict,
     cookies_file: Path | None,
+    cookies: list[Cookie] | None,
     download_fn: DownloadFn,
     transcribe_fn: TranscribeFn,
     extract_frames_fn: ExtractFramesFn,
+    fetch_comments_fn: FetchCommentsFn,
+    analyze_fn: AnalyzeFn,
     log: Callable[[str], None],
 ) -> tuple[RunItem, ReelRecord | None]:
     shortcode = profile_meta.shortcode if profile_meta else None
@@ -262,6 +277,7 @@ def _process_one(
                 cookies_file=cookies_file,
             )
             metadata = merge_metadata(downloaded_meta, profile_meta)
+            _fill_duration_from_media(metadata, media_path)
             transcript = transcribe_fn(
                 audio_path,
                 provider=config.provider,
@@ -283,13 +299,44 @@ def _process_one(
                     # Frames são um extra: não perder a transcrição por causa deles.
                     log(f"Aviso em {url}: frames não extraídos ({exc})")
 
+            comments: list[ReelComment] = []
+            comments_error: str | None = None
+            if config.fetch_comments:
+                try:
+                    comments = list(
+                        fetch_comments_fn(
+                            metadata.shortcode,
+                            max_comments=config.max_comments,
+                            cookies=cookies,
+                        )
+                    )
+                except Exception as exc:
+                    # Comentários são um extra: login/rate-limit não pode derrubar o Reel.
+                    comments_error = str(exc) if str(exc) else CommentsError.__name__
+                    log(f"Aviso em {url}: comentários não coletados ({comments_error})")
+
+            transcript_text = getattr(transcript, "text", str(transcript))
+            try:
+                analytics = analyze_fn(
+                    caption=metadata.caption,
+                    transcript=transcript_text,
+                    comments=comments,
+                    analyze_llm=config.analyze_llm,
+                )
+            except Exception as exc:
+                analytics = {"llm_error": str(exc)}
+                log(f"Aviso em {url}: análise de texto incompleta ({exc})")
+
             record = ReelRecord(
                 metadata=metadata,
-                transcript=getattr(transcript, "text", str(transcript)),
+                transcript=transcript_text,
                 provider=getattr(transcript, "provider", config.provider),
                 model=getattr(transcript, "model", config.model or ""),
                 language=getattr(transcript, "language", config.language),
                 frames=frames,
+                comments=comments,
+                comments_error=comments_error,
+                analytics=analytics,
             )
             files = write_record(config.output_dir, record, config.fmt)
             log(f"OK {metadata.shortcode} ({record.provider})")
@@ -315,6 +362,15 @@ def _process_one(
             ),
             None,
         )
+
+
+def _fill_duration_from_media(metadata: ReelMetadata, media_path: Path) -> None:
+    """Preenche metadata.duration com ffprobe quando o Instagram/yt-dlp não informa."""
+    if metadata.duration is not None and metadata.duration > 0:
+        return
+    probed = probe_duration(media_path)
+    if probed is not None:
+        metadata.duration = round(probed, 2)
 
 
 def _prepare_cookies(

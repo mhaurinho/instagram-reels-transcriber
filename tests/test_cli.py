@@ -11,6 +11,9 @@ def test_help_parser_defaults():
     assert args.extract_frames is False
     assert args.force is False
     assert args.limit == 12
+    assert args.fetch_comments is False
+    assert args.max_comments == 50
+    assert args.analyze_llm is False
 
 
 def test_profiles_file_and_monitoring_flags():
@@ -32,6 +35,10 @@ def test_profiles_file_and_monitoring_flags():
             "--format",
             "json",
             "--force",
+            "--fetch-comments",
+            "--max-comments",
+            "20",
+            "--analyze-llm",
         ]
     )
     assert args.profiles_file == "referencias.txt"
@@ -43,6 +50,9 @@ def test_profiles_file_and_monitoring_flags():
     assert args.provider == "openai"
     assert args.fmt == "json"
     assert args.force is True
+    assert args.fetch_comments is True
+    assert args.max_comments == 20
+    assert args.analyze_llm is True
 
 
 def test_doctor_flag():

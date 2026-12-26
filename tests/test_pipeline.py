@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 from reels_transcriber.models import ReelMetadata
@@ -160,3 +161,200 @@ def test_frame_failure_keeps_transcript(tmp_path: Path):
     )
     assert [item.status for item in result.items] == ["ok"]
     assert result.records[0].frames == []
+
+
+def test_pipeline_fills_duration_from_ffprobe_when_missing(tmp_path: Path, monkeypatch):
+    probed_paths: list[Path] = []
+
+    def download(url, workdir, cookies_file=None):
+        audio, metadata, media = fake_download(url, workdir, cookies_file)
+        metadata.duration = None
+        return audio, metadata, media
+
+    def transcribe(audio_path, provider, model, language):
+        return FakeTranscript()
+
+    def fake_probe(media_path):
+        probed_paths.append(Path(media_path))
+        return 7.3333
+
+    monkeypatch.setattr("reels_transcriber.pipeline.probe_duration", fake_probe)
+
+    config = PipelineConfig(
+        output_dir=tmp_path,
+        fmt="both",
+        provider="openai",
+        delay=0,
+        extract_frames=False,
+    )
+    result = run_pipeline(
+        [classify_target("https://www.instagram.com/reel/NODUR01/")],
+        config,
+        download_fn=download,
+        transcribe_fn=transcribe,
+        sleep_fn=lambda s: None,
+        log=lambda *_: None,
+    )
+
+    assert [item.status for item in result.items] == ["ok"]
+    assert probed_paths and probed_paths[0].name == "video.mp4"
+    assert result.records[0].metadata.duration == 7.33
+
+    record_json = json.loads((tmp_path / "NODUR01" / "NODUR01.json").read_text(encoding="utf-8"))
+    assert record_json["duration"] == 7.33
+    markdown = (tmp_path / "NODUR01" / "NODUR01.md").read_text(encoding="utf-8")
+    assert "duration: 7.33" in markdown
+    digest_md = next(tmp_path.glob("digest-*.md")).read_text(encoding="utf-8")
+    assert "Duração: 7.3s" in digest_md
+    digest_json = json.loads(next(tmp_path.glob("digest-*.json")).read_text(encoding="utf-8"))
+    assert digest_json["items"][0]["duration"] == 7.33
+
+
+def test_pipeline_fills_non_positive_duration_from_ffprobe(tmp_path: Path, monkeypatch):
+    def download(url, workdir, cookies_file=None):
+        audio, metadata, media = fake_download(url, workdir, cookies_file)
+        metadata.duration = 0
+        return audio, metadata, media
+
+    def transcribe(audio_path, provider, model, language):
+        return FakeTranscript()
+
+    monkeypatch.setattr("reels_transcriber.pipeline.probe_duration", lambda media_path: 4.567)
+
+    config = PipelineConfig(output_dir=tmp_path, fmt="json", provider="openai", delay=0)
+    result = run_pipeline(
+        [classify_target("https://www.instagram.com/reel/ZERODUR/")],
+        config,
+        download_fn=download,
+        transcribe_fn=transcribe,
+        sleep_fn=lambda s: None,
+        log=lambda *_: None,
+    )
+    assert result.records[0].metadata.duration == 4.57
+
+
+def test_pipeline_keeps_downloader_duration(tmp_path: Path, monkeypatch):
+    calls = []
+
+    def transcribe(audio_path, provider, model, language):
+        return FakeTranscript()
+
+    def fake_probe(media_path):
+        calls.append(media_path)
+        return 99.0
+
+    monkeypatch.setattr("reels_transcriber.pipeline.probe_duration", fake_probe)
+    config = PipelineConfig(output_dir=tmp_path, fmt="json", provider="openai", delay=0)
+    result = run_pipeline(
+        [classify_target("https://www.instagram.com/reel/HASDUR1/")],
+        config,
+        download_fn=fake_download,
+        transcribe_fn=transcribe,
+        sleep_fn=lambda s: None,
+        log=lambda *_: None,
+    )
+    assert calls == []
+    assert result.records[0].metadata.duration == 12.0
+
+
+def test_pipeline_comment_failure_is_not_fatal(tmp_path: Path):
+    from reels_transcriber.comments import CommentsError
+
+    def transcribe(audio_path, provider, model, language):
+        return FakeTranscript(text="fala o gancho e pede para comentar")
+
+    def boom(shortcode, max_comments=50, cookies=None):
+        raise CommentsError("O Instagram pediu login para ler comentários.")
+
+    config = PipelineConfig(
+        output_dir=tmp_path,
+        fmt="both",
+        provider="openai",
+        delay=0,
+        fetch_comments=True,
+        max_comments=10,
+    )
+    result = run_pipeline(
+        [classify_target("https://www.instagram.com/reel/COMM111/")],
+        config,
+        download_fn=fake_download,
+        transcribe_fn=transcribe,
+        fetch_comments_fn=boom,
+        sleep_fn=lambda s: None,
+        log=lambda *_: None,
+    )
+    assert [item.status for item in result.items] == ["ok"]
+    record = result.records[0]
+    assert record.comments == []
+    assert "login" in (record.comments_error or "")
+    payload = json.loads((tmp_path / "COMM111" / "COMM111.json").read_text(encoding="utf-8"))
+    assert payload["comments_error"]
+    assert payload["analytics"]["keywords"]
+    markdown = (tmp_path / "COMM111" / "COMM111.md").read_text(encoding="utf-8")
+    assert "## Análise de texto e sentimento" in markdown
+    assert "Não foi possível coletar comentários" in markdown
+    digest_md = next(tmp_path.glob("digest-*.md")).read_text(encoding="utf-8")
+    assert "Análise de texto e sentimento" in digest_md
+
+
+def test_pipeline_writes_analytics_without_fetching_comments(tmp_path: Path):
+    def transcribe(audio_path, provider, model, language):
+        return FakeTranscript(text="salva esse reel e comenta QUERO agora")
+
+    config = PipelineConfig(output_dir=tmp_path, fmt="both", provider="openai", delay=0)
+    result = run_pipeline(
+        [classify_target("https://www.instagram.com/reel/ANALYT1/")],
+        config,
+        download_fn=fake_download,
+        transcribe_fn=transcribe,
+        sleep_fn=lambda s: None,
+        log=lambda *_: None,
+    )
+    analytics = result.records[0].analytics
+    assert analytics["keywords"]
+    assert "comenta" in analytics["cta_triggers"]
+    payload = json.loads((tmp_path / "ANALYT1" / "ANALYT1.json").read_text(encoding="utf-8"))
+    assert payload["comments"] == []
+    assert payload["analytics"]["cta_triggers"]
+
+
+def test_pipeline_writes_fetched_comments_and_questions(tmp_path: Path):
+    from reels_transcriber.models import ReelComment
+
+    def transcribe(audio_path, provider, model, language):
+        return FakeTranscript(text="tutorial rápido de gancho")
+
+    def fetch(shortcode, max_comments=50, cookies=None):
+        assert shortcode == "COMM222"
+        assert max_comments == 5
+        return [
+            ReelComment(text="amei demais", author="fã", likes=30),
+            ReelComment(text="como eu começo?", author="novo", likes=9),
+        ]
+
+    config = PipelineConfig(
+        output_dir=tmp_path,
+        fmt="both",
+        provider="openai",
+        delay=0,
+        fetch_comments=True,
+        max_comments=5,
+    )
+    result = run_pipeline(
+        [classify_target("https://www.instagram.com/reel/COMM222/")],
+        config,
+        download_fn=fake_download,
+        transcribe_fn=transcribe,
+        fetch_comments_fn=fetch,
+        sleep_fn=lambda s: None,
+        log=lambda *_: None,
+    )
+    record = result.records[0]
+    assert record.comments_error is None
+    assert len(record.comments) == 2
+    assert record.analytics["audience_questions"][0]["author"] == "novo"
+    markdown = (tmp_path / "COMM222" / "COMM222.md").read_text(encoding="utf-8")
+    assert "## Comentários em destaque" in markdown
+    assert "como eu começo?" in markdown
+    digest_json = json.loads(next(tmp_path.glob("digest-*.json")).read_text(encoding="utf-8"))
+    assert digest_json["items"][0]["comments"][0]["author"] == "fã"
