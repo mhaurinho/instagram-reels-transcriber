@@ -28,10 +28,10 @@ GREETING_RE = re.compile(
 STOPWORDS = {
     # PT-BR
     "a", "ao", "aos", "aquela", "aquele", "aquilo", "as", "até", "ate", "agora",
-    "ai", "aí", "ainda", "ali", "aqui", "assim", "bem", "cada", "com", "como",
-    "da", "das", "de", "dela", "dele", "depois", "dessa", "desse", "desta",
-    "deste", "dia", "disso", "do", "dos", "e", "eh", "ela", "elas", "ele",
-    "eles", "em", "então", "entao", "entre", "era", "essa", "esse", "esta",
+    "ai", "aí", "ainda", "ali", "antes", "aqui", "assim", "bem", "cada", "coisa",
+    "com", "como", "da", "das", "de", "dela", "dele", "depois", "dessa", "desse",
+    "desta", "deste", "dia", "disso", "do", "dos", "e", "eh", "ela", "elas",
+    "ele", "eles", "em", "então", "entao", "entre", "era", "essa", "esse", "esta",
     "está", "estão", "estao", "estou", "este", "eu", "faz", "fazer", "foi",
     "for", "gente", "ha", "há", "hoje", "isso", "isto", "ja", "já", "kk", "kkk",
     "kkkk", "la", "lá", "lhe", "mais", "mas", "me", "mesma", "mesmo", "meu",
@@ -42,11 +42,11 @@ STOPWORDS = {
     "pela", "pelas", "pelo", "pelos", "pode", "por", "porque", "porquê", "pq",
     "pra", "pro", "quais", "qual", "quando", "quanta", "quantas", "quanto",
     "quantos", "que", "quem", "quer", "quero", "rs", "rsrs", "sao", "são",
-    "se", "sem", "ser", "seu", "sim", "sobre", "so", "só", "sua", "tá", "ta",
-    "tambem", "também", "tão", "tao", "tb", "tbm", "te", "tem", "tenho", "ter",
-    "teu", "tinha", "tipo", "to", "tô", "toda", "todas", "todo", "todos", "tu",
-    "tua", "tudo", "um", "uma", "vai", "vc", "vcs", "vez", "você", "vocês",
-    "voce", "voces", "vos", "vou", "à", "às", "é", "haha", "hahaha",
+    "se", "sem", "sempre", "ser", "seu", "sim", "sobre", "so", "só", "sua",
+    "tá", "ta", "tambem", "também", "tão", "tao", "tb", "tbm", "te", "tem",
+    "tenho", "ter", "teu", "tinha", "tipo", "to", "tô", "toda", "todas", "todo",
+    "todos", "tu", "tua", "tudo", "um", "uma", "vai", "vc", "vcs", "vez", "você",
+    "vocês", "voce", "voces", "vos", "vou", "à", "às", "é", "haha", "hahaha",
     # EN
     "the", "and", "for", "are", "but", "not", "you", "your", "with", "this",
     "that", "from", "they", "them", "their", "was", "were", "have", "has",
@@ -54,8 +54,9 @@ STOPWORDS = {
     "then", "just", "our", "out", "all", "any", "been", "being", "its", "it",
     "is", "am", "be", "in", "on", "at", "to", "of", "as", "by", "or", "an",
     "if", "so", "do", "does", "did", "no", "up", "my", "me", "we", "he",
-    "she", "us", "go", "got", "get", "now", "here", "there", "some", "like",
-    "one", "more", "much", "really", "what", "when", "where", "who", "why",
+    "she", "his", "her", "us", "go", "got", "get", "now", "here", "there",
+    "some", "like", "one", "more", "much", "really", "over", "make", "made",
+    "even", "still", "back", "know", "what", "when", "where", "who", "why",
     "how", "too", "very", "also", "only", "don", "doesn", "didn", "isn",
     "wasn", "aren", "won", "cant", "dont", "doesnt", "didnt", "isnt", "wasnt",
     "arent", "wont", "re", "ll", "ve", "im", "thats", "youre", "theyre",
@@ -125,20 +126,22 @@ POSITIVE_WORDS = {
     "amor", "adorei", "adoro", "gostei", "curti", "salvei", "top", "perfeito",
     "perfeita", "lindo", "linda", "maravilhoso", "maravilhosa", "show", "sucesso",
     "feliz", "melhor", "recomendo", "útil", "util", "obrigado", "obrigada",
-    "parabéns", "parabens", "brabo", "genial", "sensacional", "fantástico",
-    "fantastico", "massa", "maneiro", "funciona", "funcionou", "entendeu",
+    "parabéns", "parabens", "brabo", "braba", "fera", "genial", "sensacional",
+    "fantástico", "fantastico", "massa", "maneiro", "funciona", "funcionou",
+    "entendeu",
     "good", "great", "love", "loved", "adore", "amazing", "awesome", "perfect",
     "best", "excellent", "happy", "nice", "cool", "helpful", "thanks", "thank",
     "cute", "cuter", "cutest", "adorable", "delightful", "beautiful", "sweet",
-    "lovely", "wonderful", "work", "works",
+    "lovely", "wonderful", "work", "works", "fire",
 }
 
 NEGATIVE_WORDS = {
     "ruim", "péssimo", "pessimo", "péssima", "pessima", "horrível", "horrivel",
     "odeio", "ódio", "odio", "lixo", "fraco", "fraca", "triste", "raiva", "caro",
-    "golpe", "fraude", "mentira", "fake", "pior", "problema", "problemas", "erro",
-    "decepção", "decepcao", "travado", "travando", "excluída", "excluida",
-    "cancelou", "cancelar", "loucura", "desgraça", "desgraca", "atrasado",
+    "golpe", "fraude", "enganacao", "enganação", "mentira", "fake", "pior",
+    "problema", "problemas", "erro", "decepção", "decepcao", "travado", "travando",
+    "excluída", "excluida", "cancelou", "cancelar", "loucura", "desgraça",
+    "desgraca", "atrasado",
     "bug", "crash", "broken", "bad", "worst", "hate", "terrible", "awful", "poor",
     "scam", "ugly", "boring", "disappointed", "disappointing", "expensive",
 }
@@ -163,7 +166,8 @@ OPENAI_CHAT_URL = "https://api.openai.com/v1/chat/completions"
 GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions"
 DEFAULT_OPENAI_CHAT_MODEL = "gpt-6-luna"
 DEFAULT_GROQ_CHAT_MODEL = "llama-3.1-8b-instant"
-MAX_LLM_FRAMES = 4
+MAX_VISION_FRAMES = 4
+VISION_FRAME_SUFFIXES = {".jpg", ".jpeg"}
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
 
@@ -172,9 +176,9 @@ def analyze_creative(
     caption: str | None,
     transcript: str | None,
     comments: Iterable[ReelComment] | None = None,
-    frames: Iterable[str | Path] | None = None,
     analyze_llm: bool = False,
     llm_fn=None,
+    frames: Iterable[str | Path] | None = None,
 ) -> dict[str, Any]:
     comment_list = list(comments or [])
     frame_list = [Path(frame) for frame in (frames or [])]
@@ -229,7 +233,7 @@ def analyze_creative(
                 transcript=transcript or "",
                 comments=comment_list,
                 analytics=payload,
-                frames=frame_list,
+                frames=[str(frame) for frame in frame_list],
             )
         except Exception as exc:  # LLM is optional: never fail the Reel
             payload["llm_error"] = str(exc)
@@ -424,25 +428,33 @@ def summarize_with_llm(
     frame_paths = _existing_image_paths(frames)
     provider, api_key, url, model = _resolve_llm_provider(has_images=bool(frame_paths))
     use_vision = bool(frame_paths) and _model_supports_vision(provider, model)
-    prompt = _llm_prompt(caption, transcript, comments, analytics, has_frames=use_vision)
-    user_content = _build_user_content(prompt, frame_paths, use_vision=use_vision)
+    image_urls = encode_frame_data_urls(frame_paths) if use_vision else []
+    prompt = _llm_prompt(
+        caption,
+        transcript,
+        comments,
+        analytics,
+        has_frames=bool(image_urls),
+    )
     system_content = (
         "Você analisa criativos de Reels. Responda só JSON em português (PT-BR) "
         "com as chaves hook_analysis, audience_sentiment_summary, top_objections, "
-        "creative_angles e on_screen_text. Os valores de texto devem estar em português do Brasil."
+        "creative_angles, visual_hook, on_screen_text, pacing_notes. "
+        "Os valores de texto devem estar em português do Brasil. "
+        "Se houver frames, use-os para o gancho visual, o texto na tela e o ritmo."
     )
     payload = _build_chat_payload(
         provider=provider,
         model=model,
         system_content=system_content,
-        user_content=user_content,
+        user_content=_user_message_content(prompt, image_urls),
     )
     try:
         response = post_json(
             url,
             payload,
             headers={"Authorization": f"Bearer {api_key}"},
-            timeout=90 if use_vision else 45,
+            timeout=60 if image_urls else 45,
         )
     except HttpError as exc:
         raise RuntimeError(str(exc)) from exc
@@ -454,7 +466,7 @@ def summarize_with_llm(
     parsed = _parse_llm_json(content)
     parsed["provider"] = provider
     parsed["model"] = model
-    parsed["frames_sent"] = len(frame_paths[:MAX_LLM_FRAMES]) if use_vision else 0
+    parsed["frames_sent"] = len(image_urls)
     return parsed
 
 
@@ -506,7 +518,7 @@ def _existing_image_paths(frames: Iterable[str | Path] | None) -> list[Path]:
         path = Path(item)
         if not path.is_file():
             continue
-        if path.suffix.lower() not in {".jpg", ".jpeg", ".png", ".webp"}:
+        if path.suffix.lower() not in VISION_FRAME_SUFFIXES:
             continue
         try:
             if path.stat().st_size > MAX_IMAGE_BYTES:
@@ -515,28 +527,6 @@ def _existing_image_paths(frames: Iterable[str | Path] | None) -> list[Path]:
             continue
         valid.append(path)
     return valid
-
-
-def _build_user_content(
-    prompt: str,
-    frame_paths: list[Path],
-    *,
-    use_vision: bool,
-) -> str | list[dict[str, Any]]:
-    if not use_vision or not frame_paths:
-        return prompt
-    parts: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
-    for path in frame_paths[:MAX_LLM_FRAMES]:
-        ext = path.suffix.lower()
-        mime = "image/jpeg" if ext in {".jpg", ".jpeg"} else f"image/{ext.lstrip('.')}"
-        encoded = base64.b64encode(path.read_bytes()).decode("ascii")
-        parts.append(
-            {
-                "type": "image_url",
-                "image_url": {"url": f"data:{mime};base64,{encoded}", "detail": "low"},
-            }
-        )
-    return parts
 
 
 def _resolve_llm_provider(*, has_images: bool = False) -> tuple[str, str, str, str]:
@@ -569,11 +559,10 @@ def _llm_prompt(
     ]
     keywords = ", ".join(item["term"] for item in (analytics.get("keywords") or [])[:8])
     sentiment = analytics.get("sentiment") or {}
-    frame_note = (
-        "\nFrames do vídeo estão anexados: leia todo texto na tela (preencha `on_screen_text`) "
-        "e considere o gancho visual, não apenas a fala.\n"
+    vision_note = (
+        "Há frames do Reel anexados. Descreva o gancho visual, o texto na tela e o ritmo.\n"
         if has_frames
-        else ""
+        else "Não há frames. Preencha visual_hook, on_screen_text e pacing_notes só com o que o texto permitir.\n"
     )
     return (
         f"Caption:\n{caption[:800]}\n\n"
@@ -582,10 +571,47 @@ def _llm_prompt(
         f"Palavras-chave: {keywords or 'n/d'}\n"
         f"Sentimento local: {sentiment.get('overall_label')} "
         f"(score {sentiment.get('average_score')})\n"
-        f"{frame_note}"
+        f"{vision_note}"
         "Gere um resumo curto e acionável para replicar o criativo. "
         "Responda o JSON de análise em português (PT-BR)."
     )
+
+
+def encode_frame_data_urls(
+    frames: Iterable[str | Path] | None,
+    *,
+    limit: int = MAX_VISION_FRAMES,
+) -> list[str]:
+    """Lê até `limit` frames e devolve data URLs base64 para o payload de visão."""
+    urls: list[str] = []
+    for path in _existing_image_paths(frames):
+        try:
+            raw = path.read_bytes()
+        except OSError:
+            continue
+        if not raw:
+            continue
+        ext = path.suffix.lower()
+        mime = "image/jpeg" if ext in {".jpg", ".jpeg"} else f"image/{ext.lstrip('.')}"
+        encoded = base64.b64encode(raw).decode("ascii")
+        urls.append(f"data:{mime};base64,{encoded}")
+        if len(urls) >= limit:
+            break
+    return urls
+
+
+def _user_message_content(prompt: str, image_urls: list[str]) -> str | list[dict[str, Any]]:
+    if not image_urls:
+        return prompt
+    content: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
+    for url in image_urls:
+        content.append(
+            {
+                "type": "image_url",
+                "image_url": {"url": url, "detail": "low"},
+            }
+        )
+    return content
 
 
 def _parse_llm_json(content: str) -> dict[str, Any]:
@@ -599,13 +625,23 @@ def _parse_llm_json(content: str) -> dict[str, Any]:
         raise RuntimeError("A API devolveu um resumo que não é JSON válido.") from exc
     if not isinstance(parsed, dict):
         raise RuntimeError("A API devolveu um resumo em formato inesperado.")
-    return {
+    result: dict[str, Any] = {
         "hook_analysis": str(parsed.get("hook_analysis") or "").strip(),
         "audience_sentiment_summary": str(parsed.get("audience_sentiment_summary") or "").strip(),
         "top_objections": _as_str_list(parsed.get("top_objections")),
         "creative_angles": _as_str_list(parsed.get("creative_angles")),
-        "on_screen_text": str(parsed.get("on_screen_text") or "").strip(),
     }
+    for key in ("visual_hook", "on_screen_text", "pacing_notes"):
+        value = _llm_text_field(parsed.get(key))
+        if value:
+            result[key] = value
+    return result
+
+
+def _llm_text_field(value: Any) -> str:
+    if isinstance(value, list):
+        return "; ".join(_as_str_list(value))
+    return str(value or "").strip()
 
 
 def _looks_like_question(text: str) -> bool:

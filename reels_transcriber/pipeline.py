@@ -331,8 +331,8 @@ def _process_one(
                     caption=metadata.caption,
                     transcript=transcript_text,
                     comments=comments,
-                    frames=frame_paths,
                     analyze_llm=config.analyze_llm,
+                    frames=[str(path) for path in frame_paths],
                 )
             except Exception as exc:
                 analytics = {"llm_error": str(exc)}
