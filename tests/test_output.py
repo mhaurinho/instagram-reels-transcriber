@@ -48,6 +48,36 @@ def test_json_contains_metrics_and_frames(sample_metadata):
     assert payload["transcript_is_short"] is True
 
 
+def test_markdown_and_json_include_visual_llm_fields(sample_metadata):
+    record = ReelRecord(
+        metadata=sample_metadata,
+        transcript="Texto falado no reel",
+        provider="openai",
+        model="whisper-1",
+        language="pt",
+        analytics={
+            "keywords": [{"term": "gancho", "count": 1}],
+            "llm": {
+                "hook_analysis": "abre com pergunta",
+                "visual_hook": "close no produto nos 2 primeiros segundos",
+                "on_screen_text": "OFERTA RELÂMPAGO",
+                "pacing_notes": "cortes a cada 1s",
+                "audience_sentiment_summary": "positivo",
+                "top_objections": ["preço"],
+                "creative_angles": ["tutorial"],
+            },
+        },
+    )
+    markdown = render_markdown(record)
+    assert "Gancho visual: close no produto nos 2 primeiros segundos" in markdown
+    assert "Texto na tela: OFERTA RELÂMPAGO" in markdown
+    assert "Ritmo: cortes a cada 1s" in markdown
+    payload = json.loads(render_json(record))
+    assert payload["analytics"]["llm"]["visual_hook"] == "close no produto nos 2 primeiros segundos"
+    assert payload["analytics"]["llm"]["on_screen_text"] == "OFERTA RELÂMPAGO"
+    assert payload["analytics"]["llm"]["pacing_notes"] == "cortes a cada 1s"
+
+
 def test_write_record_and_resume_skip(tmp_path: Path, sample_metadata):
     record = ReelRecord(
         metadata=sample_metadata,

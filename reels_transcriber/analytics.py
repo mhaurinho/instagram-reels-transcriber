@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
 from collections import Counter
+from pathlib import Path
 from typing import Any, Iterable
 
 from .http import HttpError, post_json
@@ -27,12 +29,16 @@ STOPWORDS = {
     "também", "te", "tem", "tinha", "toda", "todo", "tu", "tua", "teu", "um", "uma",
     "você", "vocês", "vos", "à", "às", "é", "só", "vai", "vou", "tá", "ta", "pra",
     "porque", "porquê", "sobre", "ainda", "aqui", "ali", "lá", "muito", "muita",
+    "tô", "to", "né", "ne", "pode", "fazer", "coisa", "gente", "agora", "sempre",
+    "então", "entao", "assim", "antes",
     # EN
     "the", "and", "for", "are", "but", "not", "you", "your", "with", "this", "that",
     "from", "they", "them", "their", "was", "were", "have", "has", "had", "will",
     "would", "can", "could", "should", "about", "into", "than", "then", "just",
     "our", "out", "all", "any", "been", "being", "its", "it's", "i'm", "don't",
     "what", "when", "where", "who", "why", "how", "too", "very", "also", "only",
+    "she", "his", "her", "like", "much", "more", "really", "over", "some",
+    "here", "there", "make", "made", "even", "still", "back", "know",
 }
 
 CTA_PATTERNS = (
@@ -84,15 +90,17 @@ POSITIVE_WORDS = {
     "incrivel", "amei", "amo", "amor", "top", "perfeito", "perfeita", "lindo",
     "linda", "maravilhoso", "maravilhosa", "show", "sucesso", "feliz", "melhor",
     "recomendo", "útil", "util", "obrigado", "obrigada", "parabéns", "parabens",
+    "brabo", "braba", "sensacional", "massa", "fera",
     "good", "great", "love", "loved", "amazing", "awesome", "perfect", "best",
-    "excellent", "happy", "nice", "cool", "helpful", "thanks", "thank",
+    "excellent", "happy", "nice", "cool", "helpful", "thanks", "thank", "fire",
 }
 
 NEGATIVE_WORDS = {
     "ruim", "péssimo", "pessimo", "horrível", "horrivel", "odeio", "ódio", "odio",
     "lixo", "fraco", "fraca", "triste", "raiva", "caro", "golpe", "mentira",
     "fake", "pior", "nunca", "problema", "erro", "horrivel", "decepção",
-    "decepcao", "bad", "worst", "hate", "terrible", "awful", "poor", "scam",
+    "decepcao", "fraude", "enganacao", "enganação",
+    "bad", "worst", "hate", "terrible", "awful", "poor", "scam",
     "ugly", "boring", "disappointed", "disappointing", "expensive",
 }
 
@@ -103,6 +111,8 @@ OPENAI_CHAT_URL = "https://api.openai.com/v1/chat/completions"
 GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions"
 DEFAULT_OPENAI_CHAT_MODEL = "gpt-6-luna"
 DEFAULT_GROQ_CHAT_MODEL = "llama-3.1-8b-instant"
+MAX_VISION_FRAMES = 4
+VISION_FRAME_SUFFIXES = {".jpg", ".jpeg"}
 
 
 def analyze_creative(
@@ -112,6 +122,7 @@ def analyze_creative(
     comments: Iterable[ReelComment] | None = None,
     analyze_llm: bool = False,
     llm_fn=None,
+    frames: Iterable[str] | None = None,
 ) -> dict[str, Any]:
     comment_list = list(comments or [])
     content_text = "\n".join(part for part in (caption or "", transcript or "") if part)
@@ -165,6 +176,7 @@ def analyze_creative(
                 transcript=transcript or "",
                 comments=comment_list,
                 analytics=payload,
+                frames=list(frames or []),
             )
         except Exception as exc:  # LLM is optional: never fail the Reel
             payload["llm_error"] = str(exc)
@@ -306,9 +318,17 @@ def summarize_with_llm(
     transcript: str,
     comments: list[ReelComment],
     analytics: dict[str, Any],
+    frames: Iterable[str] | None = None,
 ) -> dict[str, Any]:
     provider, api_key, url, model = _resolve_llm_provider()
-    prompt = _llm_prompt(caption, transcript, comments, analytics)
+    image_urls = encode_frame_data_urls(frames)
+    prompt = _llm_prompt(
+        caption,
+        transcript,
+        comments,
+        analytics,
+        has_frames=bool(image_urls),
+    )
     payload = {
         "model": model,
         "temperature": 0.2,
@@ -319,10 +339,12 @@ def summarize_with_llm(
                 "content": (
                     "Você analisa criativos de Reels. Responda só JSON em português (PT-BR) "
                     "com as chaves hook_analysis, audience_sentiment_summary, top_objections, "
-                    "creative_angles. Os valores de texto devem estar em português do Brasil."
+                    "creative_angles, visual_hook, on_screen_text, pacing_notes. "
+                    "Os valores de texto devem estar em português do Brasil. "
+                    "Se houver frames, use-os para o gancho visual, o texto na tela e o ritmo."
                 ),
             },
-            {"role": "user", "content": prompt},
+            {"role": "user", "content": _user_message_content(prompt, image_urls)},
         ],
     }
     try:
@@ -330,7 +352,7 @@ def summarize_with_llm(
             url,
             payload,
             headers={"Authorization": f"Bearer {api_key}"},
-            timeout=45,
+            timeout=60 if image_urls else 45,
         )
     except HttpError as exc:
         raise RuntimeError(str(exc)) from exc
@@ -364,6 +386,8 @@ def _llm_prompt(
     transcript: str,
     comments: list[ReelComment],
     analytics: dict[str, Any],
+    *,
+    has_frames: bool = False,
 ) -> str:
     sample = [
         f"- @{comment.author or 'anon'} ({comment.likes or 0} likes): {comment.text}"
@@ -371,6 +395,11 @@ def _llm_prompt(
     ]
     keywords = ", ".join(item["term"] for item in (analytics.get("keywords") or [])[:8])
     sentiment = analytics.get("sentiment") or {}
+    vision_note = (
+        "Há frames do Reel anexados. Descreva o gancho visual, o texto na tela e o ritmo.\n"
+        if has_frames
+        else "Não há frames. Preencha visual_hook, on_screen_text e pacing_notes só com o que o texto permitir.\n"
+    )
     return (
         f"Caption:\n{caption[:800]}\n\n"
         f"Transcript:\n{transcript[:1200]}\n\n"
@@ -378,9 +407,48 @@ def _llm_prompt(
         f"Palavras-chave: {keywords or 'n/d'}\n"
         f"Sentimento local: {sentiment.get('overall_label')} "
         f"(score {sentiment.get('average_score')})\n"
+        f"{vision_note}"
         "Gere um resumo curto e acionável para replicar o criativo. "
         "Responda o JSON de análise em português (PT-BR)."
     )
+
+
+def encode_frame_data_urls(
+    frames: Iterable[str] | None,
+    *,
+    limit: int = MAX_VISION_FRAMES,
+) -> list[str]:
+    """Lê até `limit` frames .jpg e devolve data URLs para o payload de visão."""
+    urls: list[str] = []
+    for frame in frames or []:
+        path = Path(frame)
+        if path.suffix.lower() not in VISION_FRAME_SUFFIXES or not path.is_file():
+            continue
+        try:
+            raw = path.read_bytes()
+        except OSError:
+            continue
+        if not raw:
+            continue
+        encoded = base64.b64encode(raw).decode("ascii")
+        urls.append(f"data:image/jpeg;base64,{encoded}")
+        if len(urls) >= limit:
+            break
+    return urls
+
+
+def _user_message_content(prompt: str, image_urls: list[str]) -> str | list[dict[str, Any]]:
+    if not image_urls:
+        return prompt
+    content: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
+    for url in image_urls:
+        content.append(
+            {
+                "type": "image_url",
+                "image_url": {"url": url, "detail": "low"},
+            }
+        )
+    return content
 
 
 def _parse_llm_json(content: str) -> dict[str, Any]:
@@ -394,12 +462,23 @@ def _parse_llm_json(content: str) -> dict[str, Any]:
         raise RuntimeError("A API devolveu um resumo que não é JSON válido.") from exc
     if not isinstance(parsed, dict):
         raise RuntimeError("A API devolveu um resumo em formato inesperado.")
-    return {
+    result: dict[str, Any] = {
         "hook_analysis": str(parsed.get("hook_analysis") or "").strip(),
         "audience_sentiment_summary": str(parsed.get("audience_sentiment_summary") or "").strip(),
         "top_objections": _as_str_list(parsed.get("top_objections")),
         "creative_angles": _as_str_list(parsed.get("creative_angles")),
     }
+    for key in ("visual_hook", "on_screen_text", "pacing_notes"):
+        value = _llm_text_field(parsed.get(key))
+        if value:
+            result[key] = value
+    return result
+
+
+def _llm_text_field(value: Any) -> str:
+    if isinstance(value, list):
+        return "; ".join(_as_str_list(value))
+    return str(value or "").strip()
 
 
 def _looks_like_question(text: str) -> bool:

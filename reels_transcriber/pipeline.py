@@ -322,6 +322,7 @@ def _process_one(
                     transcript=transcript_text,
                     comments=comments,
                     analyze_llm=config.analyze_llm,
+                    frames=frames,
                 )
             except Exception as exc:
                 analytics = {"llm_error": str(exc)}
