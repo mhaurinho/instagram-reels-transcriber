@@ -1,4 +1,4 @@
-![Instagram Reels Transcriber](assets/banner.jpg)
+![Pixel AI Hub - Instagram Reels Transcriber](assets/banner.jpg)
 
 # Instagram Reels Transcriber
 
