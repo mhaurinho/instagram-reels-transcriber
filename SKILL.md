@@ -92,9 +92,9 @@ Na rotina seguinte, rode o **mesmo comando**. Só entram Reels novos.
 3. Lê a duração real com `ffprobe` quando o Instagram não informa.
 4. Transcreve o áudio (`gpt-transcribe` / Groq `whisper-large-v3` / `faster-whisper`).
 5. Com `--extract-frames`, extrai frames adaptativos (1 / 2 / 3 / até `--max-frames` conforme a duração).
-6. Com `--fetch-comments`, coleta comentários via `instaloader` (falha não fatal).
-7. Roda text mining e sentimento locais em PT-BR/EN.
-8. Com `--analyze-llm`, pede o resumo qualitativo (`gpt-6-luna` ou Groq) em PT-BR.
+6. Com `--fetch-comments`, coleta comentários via `instaloader` (falha não fatal). Adicione `--fetch-replies` para capturar threads `reply_to`.
+7. Roda text mining e sentimento locais (Unicode: PT-BR/EN/AR/etc.), extrai `@menções` e persiste snapshots/arestas em `<output-dir>/reels.db` (use `--export-sna` para gerar `sna_report.md`, `sna_edges.csv` e `sna_graph.json`).
+8. Com `--analyze-llm`, pede o resumo qualitativo (`gpt-6-luna` ou Groq) em PT-BR com amostra balanceada de comentários (top likes, negativos, positivos e perguntas).
 9. Grava `SHORTCODE.md`, `SHORTCODE.json`, `index.json`, `processed.json` e o digest do dia.
 
 ## Como ler a saída

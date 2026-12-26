@@ -15,11 +15,14 @@ from .models import ReelComment
 
 URL_RE = re.compile(r"https?://\S+|www\.\S+", re.IGNORECASE)
 HASHTAG_RE = re.compile(r"#([\wÀ-ÿ]+)", re.UNICODE)
+MENTION_EXTRACT_RE = re.compile(r"(?<![A-Za-z0-9._%+-])@([A-Za-z0-9._]{1,30})", re.UNICODE)
 MENTION_RE = re.compile(r"@[A-Za-z0-9._]+", re.UNICODE)
-SEGMENT_SPLIT_RE = re.compile(r"[.,!?;:\n\r()\[\]{}\"“”]+")
-TOKEN_RE = re.compile(r"[A-Za-zÀ-ÿ]{2,}", re.UNICODE)
+SEGMENT_SPLIT_RE = re.compile(r"[.,!?;:\n\r()\[\]{}\"“”؟،؛।]+")
+TOKEN_RE = re.compile(r"[^\W\d_]{2,}", re.UNICODE)
+ARABIC_DIACRITICS_RE = re.compile(r"[\u064b-\u065f\u0670\u0640]")
+ELONGATED_NOISE_RE = re.compile(r"(.)\1{3,}")
 SENTIMENT_TOKEN_RE = re.compile(r"[A-Za-zÀ-ÿ]+(?:'[A-Za-zÀ-ÿ]+)?", re.UNICODE)
-CLAUSE_SPLIT_RE = re.compile(r"[.!?;:\n\r]+")
+CLAUSE_SPLIT_RE = re.compile(r"[.!?;:\n\r؟]+")
 GREETING_RE = re.compile(
     r"\b(?:bom\s+dia|boa\s+tarde|boa\s+noite|good\s+morning|good\s+afternoon|good\s+evening)\b",
     re.IGNORECASE,
@@ -63,6 +66,19 @@ STOPWORDS = {
     "it's", "i'm", "don't", "can't", "won't", "doesn't", "didn't", "isn't",
     "aren't", "wasn't", "weren't", "you're", "they're", "we're", "that's",
     "there's", "she's", "he's",
+    # Filler / interjeições curtas comuns
+    "ah", "eh", "oh", "uh", "hm", "hmm", "um", "iw",
+    # AR (básico)
+    "في", "من", "على", "إلى", "الى", "عن", "مع", "هذا", "هذه", "التي", "الذي",
+    "كان", "كانت", "ما", "لا", "يا", "أن", "ان", "أو", "او", "هل", "كل", "قد",
+    "لم", "لن", "حتى", "بس", "اللي", "ده", "دي", "مش", "أنا", "انا", "أنت",
+    "انت", "هو", "هي", "هم", "نحن", "لك", "لها", "له", "فيها", "فيه", "عليه",
+    "عليك", "ولو", "لو", "إذا", "اذا", "ثم", "لكن", "بين", "عند", "غير", "بعد",
+    "قبل", "فوق", "تحت", "وأن", "وأنا", "سوى", "أيضا", "أيضاً",
+    # RU (básico)
+    "и", "в", "на", "с", "не", "что", "это", "как", "а", "но", "по", "из",
+    "за", "от", "к", "у", "о", "же", "то", "я", "ты", "он", "она", "мы",
+    "они", "бы", "для", "его", "ее", "их",
 }
 
 CTA_PATTERNS = (
@@ -169,6 +185,7 @@ DEFAULT_GROQ_CHAT_MODEL = "llama-3.1-8b-instant"
 MAX_VISION_FRAMES = 4
 VISION_FRAME_SUFFIXES = {".jpg", ".jpeg"}
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
+MAX_LLM_COMMENTS = 24
 
 
 def analyze_creative(
@@ -207,11 +224,15 @@ def analyze_creative(
         [content_sentiment] if content_text.strip() else []
     )
     comment_ctas = detect_cta_triggers("\n".join(comment_texts)) if comment_texts else []
+    content_mentions = extract_mentions(content_text)
+    all_mentions = _unique(content_mentions + extract_mentions("\n".join(comment_texts)))
 
     payload: dict[str, Any] = {
         "keywords": all_mining["keywords"],
         "bigrams": all_mining["bigrams"],
         "hashtags": all_mining["hashtags"],
+        "mentions": all_mentions,
+        "content_mentions": content_mentions,
         # CTAs do criativo vêm só de caption + transcript; menções em comentários ficam separadas.
         "cta_triggers": content_mining["cta_triggers"],
         "comment_cta_mentions": comment_ctas,
@@ -281,7 +302,9 @@ def _tokenize_segments(text: str) -> list[list[str]]:
         seg_tokens = [
             raw
             for raw in TOKEN_RE.findall(segment)
-            if raw not in STOPWORDS and not raw.startswith("http")
+            if raw not in STOPWORDS
+            and not raw.startswith("http")
+            and not ELONGATED_NOISE_RE.search(raw)
         ]
         if seg_tokens:
             segments.append(seg_tokens)
@@ -289,7 +312,19 @@ def _tokenize_segments(text: str) -> list[list[str]]:
 
 
 def _normalize_text(text: str) -> str:
-    return (text or "").replace("\u2019", "'").replace("\u2018", "'")
+    cleaned = (text or "").replace("\u2019", "'").replace("\u2018", "'")
+    return ARABIC_DIACRITICS_RE.sub("", cleaned)
+
+
+def extract_mentions(text: str) -> list[str]:
+    """Extrai @handles únicos em lowercase sem capturar e-mails."""
+    cleaned = URL_RE.sub(" ", text or "")
+    handles: list[str] = []
+    for raw in MENTION_EXTRACT_RE.findall(cleaned):
+        handle = raw.rstrip(".").lower()
+        if handle:
+            handles.append(handle)
+    return _unique(handles)
 
 
 def _strip_emoji_selectors(text: str) -> str:
@@ -545,6 +580,52 @@ def _resolve_llm_provider(*, has_images: bool = False) -> tuple[str, str, str, s
     raise RuntimeError("--analyze-llm exige GROQ_API_KEY ou OPENAI_API_KEY.")
 
 
+def _select_llm_comment_sample(
+    comments: list[ReelComment],
+    *,
+    limit: int = MAX_LLM_COMMENTS,
+) -> list[tuple[ReelComment, dict[str, Any]]]:
+    """Seleciona amostra balanceada (top likes, negativos, positivos e perguntas) para o LLM."""
+    if not comments or limit <= 0:
+        return []
+    scored = [(comment, score_sentiment(comment.text)) for comment in comments]
+    selected: list[tuple[ReelComment, dict[str, Any]]] = []
+    seen_indices: set[int] = set()
+
+    def _add_indices(indices: list[int], quota: int) -> None:
+        added = 0
+        for idx in indices:
+            if idx in seen_indices or len(selected) >= limit:
+                continue
+            seen_indices.add(idx)
+            selected.append(scored[idx])
+            added += 1
+            if added >= quota:
+                break
+
+    by_likes = sorted(range(len(scored)), key=lambda i: scored[i][0].likes or 0, reverse=True)
+    negatives = sorted(
+        [i for i in range(len(scored)) if scored[i][1]["label"] == "negative"],
+        key=lambda i: (scored[i][1]["score"], -(scored[i][0].likes or 0)),
+    )
+    positives = sorted(
+        [i for i in range(len(scored)) if scored[i][1]["label"] == "positive"],
+        key=lambda i: (-(scored[i][0].likes or 0), -scored[i][1]["score"]),
+    )
+    questions = sorted(
+        [i for i in range(len(scored)) if _looks_like_question(scored[i][0].text)],
+        key=lambda i: scored[i][0].likes or 0,
+        reverse=True,
+    )
+
+    _add_indices(by_likes, quota=6)
+    _add_indices(negatives, quota=6)
+    _add_indices(positives, quota=4)
+    _add_indices(questions, quota=4)
+    _add_indices(by_likes, quota=limit)
+    return selected
+
+
 def _llm_prompt(
     caption: str,
     transcript: str,
@@ -553,12 +634,25 @@ def _llm_prompt(
     *,
     has_frames: bool = False,
 ) -> str:
-    sample = [
-        f"- @{comment.author or 'anon'} ({comment.likes or 0} likes): {comment.text}"
-        for comment in comments[:12]
-    ]
+    sampled = _select_llm_comment_sample(comments)
+    sample = []
+    for comment, sent in sampled:
+        reply_tag = f" [resposta a @{comment.parent_author}]" if comment.is_reply and comment.parent_author else ""
+        sample.append(
+            f"- @{comment.author or 'anon'} ({comment.likes or 0} likes, {sent['label']} {sent['score']:+.2f}){reply_tag}: {comment.text}"
+        )
     keywords = ", ".join(item["term"] for item in (analytics.get("keywords") or [])[:8])
     sentiment = analytics.get("sentiment") or {}
+    dist_note = ""
+    if comments:
+        pos = (sentiment.get("positive") or {}).get("count", 0)
+        neu = (sentiment.get("neutral") or {}).get("count", 0)
+        neg = (sentiment.get("negative") or {}).get("count", 0)
+        dist_note = (
+            f"Total coletado: {len(comments)} comentários "
+            f"({pos} positivos / {neu} neutros / {neg} negativos); "
+            f"amostra abaixo: {len(sample)} (prioriza likes, negativos, positivos e perguntas).\n"
+        )
     vision_note = (
         "Há frames do Reel anexados. Descreva o gancho visual, o texto na tela e o ritmo.\n"
         if has_frames
@@ -567,6 +661,7 @@ def _llm_prompt(
     return (
         f"Caption:\n{caption[:800]}\n\n"
         f"Transcript:\n{transcript[:1200]}\n\n"
+        f"{dist_note}"
         f"Comentários:\n{chr(10).join(sample) or '(nenhum)'}\n\n"
         f"Palavras-chave: {keywords or 'n/d'}\n"
         f"Sentimento local: {sentiment.get('overall_label')} "

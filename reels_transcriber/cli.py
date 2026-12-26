@@ -13,6 +13,8 @@ from .envfile import load_dotenv
 from .output import FORMAT_CHOICES
 from .pipeline import PipelineConfig, collect_targets, run_pipeline
 from .profile import parse_since
+from .sna import export_sna
+from .store import default_db_path
 from .transcribe import PROVIDER_CHOICES, TranscriptionError, resolve_provider, setup_help_message
 
 SECONDARY_ACCOUNT_WARNING = (
@@ -94,9 +96,34 @@ def build_parser() -> argparse.ArgumentParser:
         help="Quantidade máxima de comentários por Reel (padrão: 50).",
     )
     parser.add_argument(
+        "--fetch-replies",
+        action="store_true",
+        help="Coletar respostas dos comentários (threads reply_to) para análise de rede (SNA).",
+    )
+    parser.add_argument(
+        "--max-replies-per-comment",
+        type=int,
+        default=5,
+        help="Quantidade máxima de respostas por comentário (padrão: 5).",
+    )
+    parser.add_argument(
         "--analyze-llm",
         action="store_true",
         help="Pedir um resumo qualitativo opcional via Groq/OpenAI (desligado por padrão).",
+    )
+    parser.add_argument(
+        "--db",
+        help="Caminho do banco SQLite de histórico/snapshots (padrão: <output-dir>/reels.db).",
+    )
+    parser.add_argument(
+        "--no-db",
+        action="store_true",
+        help="Desativar persistência automática no banco SQLite.",
+    )
+    parser.add_argument(
+        "--export-sna",
+        action="store_true",
+        help="Exportar relatório e grafo SNA (sna_report.md, sna_edges.csv, sna_graph.json) do SQLite.",
     )
     parser.add_argument("--doctor", action="store_true", help="Checar dependências e provedores.")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -128,6 +155,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.max_comments <= 0:
         sys.stderr.write("--max-comments deve ser um inteiro positivo.\n")
         return 2
+    if args.max_replies_per_comment < 0:
+        sys.stderr.write("--max-replies-per-comment não pode ser negativo.\n")
+        return 2
 
     try:
         since = parse_since(args.since)
@@ -141,9 +171,20 @@ def main(argv: list[str] | None = None) -> int:
         sys.stderr.write(f"{exc}\n")
         return 2
 
+    output_dir = Path(args.output_dir)
+    db_path = Path(args.db) if args.db else default_db_path(output_dir)
+
     if not targets:
+        if args.export_sna:
+            if not db_path.is_file():
+                sys.stderr.write(f"Banco SQLite não encontrado para --export-sna: {db_path}\n")
+                return 2
+            sna_files = export_sna(db_path, output_dir)
+            print(f"SNA: {sna_files['markdown']}")
+            print(f"Arestas CSV: {sna_files['csv']}")
+            return 0
         sys.stderr.write(
-            "Informe uma URL, --file, --profile, --profiles-file ou use --doctor.\n"
+            "Informe uma URL, --file, --profile, --profiles-file, --export-sna ou use --doctor.\n"
         )
         return 2
 
@@ -176,7 +217,7 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"Provedor de transcrição: {provider}")
     config = PipelineConfig(
-        output_dir=Path(args.output_dir),
+        output_dir=output_dir,
         fmt=args.fmt,
         provider=args.provider,
         model=args.model,
@@ -190,7 +231,12 @@ def main(argv: list[str] | None = None) -> int:
         since=since,
         fetch_comments=args.fetch_comments,
         max_comments=args.max_comments,
+        fetch_replies=args.fetch_replies,
+        max_replies_per_comment=args.max_replies_per_comment,
         analyze_llm=args.analyze_llm,
+        use_db=not args.no_db,
+        db_path=db_path if not args.no_db else None,
+        export_sna=args.export_sna,
     )
     result = run_pipeline(targets, config)
     ok = sum(1 for item in result.items if item.status == "ok")

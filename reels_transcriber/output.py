@@ -209,6 +209,9 @@ def render_analytics_markdown(record: ReelRecord, *, heading: str = "##") -> lis
     lines.append(f"- Palavras-chave: {keywords}")
     lines.append(f"- Bigramas: {bigrams}")
     lines.append(f"- Hashtags: {hashtags}")
+    mentions = analytics.get("mentions") or []
+    if mentions:
+        lines.append("- Menções: " + ", ".join(f"@{m}" for m in mentions[:10]))
     lines.append(f"- CTAs: {ctas}")
     comment_ctas = analytics.get("comment_cta_mentions") or []
     if comment_ctas:

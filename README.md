@@ -240,17 +240,22 @@ Há um modelo em `cookies.json.example`. Os arquivos reais estão no `.gitignore
 
 Muitos Reels não têm fala. Com `--extract-frames` (e `--max-frames 4` por padrão), o `ffmpeg` salva imagens representativas e o Markdown/JSON aponta para elas. Um modelo com visão (`gpt-6-luna` e similares) consegue ler o texto na tela.
 
-## Comentários, text mining e sentimento
+## Comentários, text mining, sentimento e SNA
 
-A análise de texto roda sempre, em Python puro, sobre caption + transcript: palavras-chave, bigramas, hashtags, CTAs (`comenta`, `link na bio`, `dm`, `salva`...) e sentimento por léxico.
+A análise de texto roda sempre, em Python puro, sobre caption + transcript (com suporte Unicode para PT-BR, EN, árabe, cirílico etc.): palavras-chave, bigramas, hashtags, `@menções`, CTAs (`comenta`, `link na bio`, `dm`, `salva`...) e sentimento por léxico.
 
 ```bash
-# Comentários (até 50 por padrão) + análise da audiência
-python3 reels.py URL --fetch-comments --max-comments 50 --cookies cookies.json
+# Comentários (até 50 por padrão) + respostas (threads reply_to)
+python3 reels.py URL --fetch-comments --fetch-replies --max-comments 50 --cookies cookies.json
 
-# Resumo qualitativo opcional via Groq ou OpenAI
-python3 reels.py URL --fetch-comments --analyze-llm --cookies cookies.json
+# Resumo qualitativo via OpenAI (gpt-6-luna com visão + amostra balanceada de comentários) ou Groq
+python3 reels.py URL --fetch-comments --analyze-llm --extract-frames --cookies cookies.json
+
+# Exportar histórico SQLite (<output-dir>/reels.db) para Social Network Analysis (SNA)
+python3 reels.py --export-sna --output-dir output
 ```
+
+Cada execução grava metadados, snapshots temporais (velocidade Δlikes/Δcomments), comentários e arestas (`mention_in_caption`, `comment_on`, `reply_to`, `mention_in_comment`) em `<output-dir>/reels.db` (desative com `--no-db`). `--export-sna` gera `sna_report.md`, `sna_edges.csv` (pronto para Gephi/`networkx`) e `sna_graph.json`.
 
 `--fetch-comments` é opcional. Puxar comentários **costuma exigir `--cookies` de uma conta secundária**. Se o Instagram pedir login, bloquear ou der rate-limit, o CLI grava `comments_error` e segue com transcrição, frames e a análise de caption + transcript.
 

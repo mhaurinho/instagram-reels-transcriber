@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Iterable
 
+from .analytics import extract_mentions
 from .cookies import Cookie
 from .models import ReelComment
 from .profile import apply_cookies_to_session, authenticate_instaloader, instaloader_available
@@ -20,6 +21,8 @@ def fetch_reel_comments(
     max_comments: int = 50,
     cookies: Iterable[Cookie] | None = None,
     loader: Any | None = None,
+    fetch_replies: bool = False,
+    max_replies_per_comment: int = 5,
 ) -> list[ReelComment]:
     if max_comments <= 0:
         return []
@@ -51,12 +54,33 @@ def fetch_reel_comments(
     try:
         post = instaloader.Post.from_shortcode(loader.context, shortcode)
         collected: list[ReelComment] = []
+        top_count = 0
         for raw in post.get_comments():
             comment = comment_from_instaloader(raw)
             if not comment.text:
                 continue
             collected.append(comment)
-            if len(collected) >= max_comments:
+            top_count += 1
+            if fetch_replies and max_replies_per_comment > 0:
+                replies_count = 0
+                try:
+                    answers = getattr(raw, "answers", None) or ()
+                    for raw_reply in answers:
+                        reply = comment_from_instaloader(
+                            raw_reply,
+                            parent_author=comment.author,
+                            is_reply=True,
+                        )
+                        if not reply.text:
+                            continue
+                        collected.append(reply)
+                        replies_count += 1
+                        if replies_count >= max_replies_per_comment:
+                            break
+                except Exception:
+                    # Respostas são opcionais; falha em uma thread não derruba o Reel.
+                    pass
+            if top_count >= max_comments:
                 break
         return collected
     except CommentsError:
@@ -67,7 +91,12 @@ def fetch_reel_comments(
         ) from exc
 
 
-def comment_from_instaloader(raw: Any) -> ReelComment:
+def comment_from_instaloader(
+    raw: Any,
+    *,
+    parent_author: str | None = None,
+    is_reply: bool = False,
+) -> ReelComment:
     owner = getattr(raw, "owner", None)
     author = getattr(owner, "username", None) if owner is not None else None
     if not author:
@@ -84,6 +113,9 @@ def comment_from_instaloader(raw: Any) -> ReelComment:
         author=str(author) if author else None,
         likes=_as_int(likes),
         published_at=published,
+        parent_author=str(parent_author) if parent_author else None,
+        is_reply=is_reply,
+        mentions=extract_mentions(text),
     )
 
 
