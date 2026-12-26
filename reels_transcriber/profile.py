@@ -143,8 +143,16 @@ def _friendly_profile_error(username: str, error: Any) -> str:
     text = str(error)
     lowered = text.lower()
     hint = ""
+    if "private" in lowered or "privad" in lowered:
+        return (
+            f"O perfil @{username} é privado. Só dá para ler com cookies de uma conta "
+            "que siga esse perfil (--cookies ou IG_COOKIES_FILE)."
+        )
     if any(token in lowered for token in ("login", "cookie", "401", "403", "429", "challenge")):
-        hint = (
-            " Use cookies de uma conta secundária com --cookies ou IG_COOKIES_FILE."
+        return (
+            f"O Instagram pediu login para listar o perfil @{username} "
+            "(perfil privado ou bloqueio para acesso anônimo). "
+            "Use cookies de uma conta secundária com --cookies ou IG_COOKIES_FILE, "
+            "ou passe as URLs dos Reels diretamente."
         )
     return f"Falha ao ler o perfil @{username}: {text}.{hint}"

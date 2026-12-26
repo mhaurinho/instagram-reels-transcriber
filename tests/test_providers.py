@@ -100,3 +100,13 @@ def test_local_mocked_faster_whisper(monkeypatch, tmp_path: Path):
     assert result.text == "ola local"
     assert result.provider == "local"
     assert result.language == "pt"
+
+
+def test_author_prefers_handle_over_numeric_id():
+    from reels_transcriber.download import metadata_from_ytdlp
+
+    meta = metadata_from_ytdlp(
+        {"id": "ABC", "uploader_id": "1375376475", "channel": "whynotstitching", "uploader": "Anastasia"},
+        fallback_url="https://www.instagram.com/reel/ABC/",
+    )
+    assert meta.author == "whynotstitching"

@@ -114,9 +114,13 @@ def metadata_from_ytdlp(info: dict[str, Any], fallback_url: str) -> ReelMetadata
 
         shortcode = extract_shortcode(webpage) or extract_shortcode(fallback_url) or "unknown"
 
+    # yt-dlp devolve uploader_id numérico no Instagram; o @handle vem em "channel".
+    uploader_id = info.get("uploader_id")
+    if isinstance(uploader_id, str) and uploader_id.isdigit():
+        uploader_id = None
     author = (
-        info.get("uploader_id")
-        or info.get("channel")
+        info.get("channel")
+        or uploader_id
         or info.get("uploader")
         or info.get("creator")
     )

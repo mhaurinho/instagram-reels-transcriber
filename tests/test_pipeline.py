@@ -120,3 +120,43 @@ def test_pipeline_extract_frames_and_profiles_delay(tmp_path: Path):
     assert record_json.is_file()
     markdown = next(tmp_path.glob("*/*.md")).read_text(encoding="utf-8")
     assert "frame_01.jpg" in markdown
+
+
+def test_private_profile_does_not_crash_batch(tmp_path: Path):
+    from reels_transcriber.profile import ProfileError
+
+    def list_profile(handle, limit=None, since=None, cookies=None):
+        raise ProfileError(f"O perfil @{handle} é privado.")
+
+    def transcribe(audio_path, provider, model, language):
+        return FakeTranscript()
+
+    config = PipelineConfig(output_dir=tmp_path, fmt="both", provider="openai", delay=0, force=False)
+    targets = [classify_target("@privado"), classify_target("https://www.instagram.com/reel/OK111/")]
+    result = run_pipeline(
+        targets, config, download_fn=fake_download, transcribe_fn=transcribe,
+        list_profile_fn=list_profile, sleep_fn=lambda s: None, log=lambda m: None,
+    )
+    statuses = sorted(item.status for item in result.items)
+    assert statuses == ["error", "ok"]
+    assert any("privado" in (item.error or "") for item in result.items)
+
+
+def test_frame_failure_keeps_transcript(tmp_path: Path):
+    from reels_transcriber.frames import FrameExtractionError
+
+    def bad_frames(*args, **kwargs):
+        raise FrameExtractionError("sem vídeo")
+
+    def transcribe(audio_path, provider, model, language):
+        return FakeTranscript()
+
+    config = PipelineConfig(output_dir=tmp_path, fmt="both", provider="openai", delay=0, force=False,
+                            extract_frames=True)
+    result = run_pipeline(
+        [classify_target("https://www.instagram.com/reel/FRAME11/")], config,
+        download_fn=fake_download, transcribe_fn=transcribe, extract_frames_fn=bad_frames,
+        sleep_fn=lambda s: None, log=lambda m: None,
+    )
+    assert [item.status for item in result.items] == ["ok"]
+    assert result.records[0].frames == []

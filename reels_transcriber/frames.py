@@ -22,6 +22,22 @@ def frame_timestamps(duration: float | None, max_frames: int) -> list[float]:
     return [round(max(0.0, min(duration, stamp)), 3) for stamp in stamps]
 
 
+def probe_duration(media_path: str | Path) -> float | None:
+    """Lê a duração do arquivo com ffprobe (o Instagram nem sempre informa)."""
+    if shutil.which("ffprobe") is None:
+        return None
+    completed = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+         "-of", "default=noprint_wrappers=1:nokey=1", str(media_path)],
+        check=False, capture_output=True, text=True,
+    )
+    try:
+        value = float((completed.stdout or "").strip())
+    except ValueError:
+        return None
+    return value if value > 0 else None
+
+
 def extract_frames(
     media_path: str | Path,
     destination_dir: str | Path,
@@ -36,6 +52,8 @@ def extract_frames(
     if shutil.which("ffmpeg") is None:
         raise FrameExtractionError("ffmpeg não encontrado. Instale com: sudo apt-get install -y ffmpeg")
 
+    if duration is None or duration <= 0:
+        duration = probe_duration(source)
     dest.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
     for index, stamp in enumerate(frame_timestamps(duration, max_frames), start=1):

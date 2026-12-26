@@ -97,6 +97,7 @@ def expand_targets(
     list_profile_fn: ListProfileFn = list_profile_reels,
     sleep_fn: SleepFn = time.sleep,
     log: Callable[[str], None] = print,
+    profile_errors: list[RunItem] | None = None,
 ) -> list[tuple[str, ReelMetadata | None]]:
     jobs: list[tuple[str, ReelMetadata | None]] = []
     seen_shortcodes: set[str] = set()
@@ -114,12 +115,27 @@ def expand_targets(
             sleep_fn(config.delay)
         profile_seen = True
         log(f"Listando Reels de @{target.value}...")
-        reels = list_profile_fn(
-            target.value,
-            limit=config.limit,
-            since=config.since,
-            cookies=cookies,
-        )
+        try:
+            reels = list_profile_fn(
+                target.value,
+                limit=config.limit,
+                since=config.since,
+                cookies=cookies,
+            )
+        except ProfileError as exc:
+            # Um perfil com problema (privado, login, rate-limit) não derruba o lote.
+            log(f"Erro no perfil @{target.value}: {exc}")
+            if profile_errors is not None:
+                profile_errors.append(
+                    RunItem(
+                        shortcode=None,
+                        url=f"https://www.instagram.com/{target.value}/",
+                        status="error",
+                        error=str(exc),
+                        author=target.value,
+                    )
+                )
+            continue
         for metadata in reels:
             if not metadata.shortcode or metadata.shortcode in seen_shortcodes:
                 continue
@@ -145,6 +161,7 @@ def run_pipeline(
     config.output_dir.mkdir(parents=True, exist_ok=True)
 
     try:
+        profile_errors: list[RunItem] = []
         jobs = expand_targets(
             targets,
             config,
@@ -152,7 +169,9 @@ def run_pipeline(
             list_profile_fn=list_profile_fn,
             sleep_fn=sleep_fn,
             log=log,
+            profile_errors=profile_errors,
         )
+        result.items.extend(profile_errors)
         if not jobs:
             log("Nenhum Reel encontrado para processar.")
 
@@ -252,13 +271,17 @@ def _process_one(
             frames: list[str] = []
             if config.extract_frames:
                 frames_dir = reel_dir(config.output_dir, metadata.shortcode) / "frames"
-                extracted = extract_frames_fn(
-                    media_path,
-                    frames_dir,
-                    duration=metadata.duration,
-                    max_frames=config.max_frames,
-                )
-                frames = [str(path) for path in extracted]
+                try:
+                    extracted = extract_frames_fn(
+                        media_path,
+                        frames_dir,
+                        duration=metadata.duration,
+                        max_frames=config.max_frames,
+                    )
+                    frames = [str(path) for path in extracted]
+                except FrameExtractionError as exc:
+                    # Frames são um extra: não perder a transcrição por causa deles.
+                    log(f"Aviso em {url}: frames não extraídos ({exc})")
 
             record = ReelRecord(
                 metadata=metadata,
