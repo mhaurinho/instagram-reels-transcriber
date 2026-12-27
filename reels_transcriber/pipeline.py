@@ -28,7 +28,7 @@ from .output import (
 )
 from .profile import ProfileError, create_instaloader, list_profile_reels
 from .sna import export_sna
-from .store import default_db_path, save_record_to_db
+from .store import default_db_path, export_datasets, save_record_to_db
 from .transcribe import TranscriptionError, transcribe_audio
 from .urls import Target, canonical_reel_url, classify_target, load_profiles_file, load_targets_file
 
@@ -62,9 +62,11 @@ class PipelineConfig:
     fetch_replies: bool = False
     max_replies_per_comment: int = 5
     analyze_llm: bool = False
+    classify_comments: bool = False
     use_db: bool = True
     db_path: Path | None = None
     export_sna: bool = False
+    export_dataset: bool = False
 
 
 @dataclass
@@ -76,6 +78,7 @@ class PipelineResult:
     index_path: str | None = None
     db_path: str | None = None
     sna_files: dict[str, str] = field(default_factory=dict)
+    dataset_files: dict[str, str] = field(default_factory=dict)
     run_metrics: dict[str, object] = field(default_factory=dict)
 
 
@@ -254,6 +257,9 @@ def run_pipeline(
     if config.export_sna and db_file.is_file():
         result.sna_files = export_sna(db_file, config.output_dir)
         log(f"SNA: {result.sna_files['markdown']}")
+    if config.export_dataset and db_file.is_file():
+        result.dataset_files = export_datasets(db_file, config.output_dir)
+        log(f"Dataset: {result.dataset_files['reels_csv']}")
     return result
 
 
@@ -364,18 +370,21 @@ def _process_one(
 
             transcript_text = getattr(transcript, "text", str(transcript))
             try:
-                analytics = analyze_fn(
-                    caption=metadata.caption,
-                    transcript=transcript_text,
-                    comments=comments,
-                    analyze_llm=config.analyze_llm,
-                    frames=[str(path) for path in frame_paths],
-                    duration=metadata.duration,
-                    likes=metadata.likes,
-                    comment_count=metadata.comments,
-                    published_at=metadata.published_at,
-                    media_metrics=media_metrics,
-                )
+                analyze_kwargs: dict[str, object] = {
+                    "caption": metadata.caption,
+                    "transcript": transcript_text,
+                    "comments": comments,
+                    "analyze_llm": config.analyze_llm,
+                    "frames": [str(path) for path in frame_paths],
+                    "duration": metadata.duration,
+                    "likes": metadata.likes,
+                    "comment_count": metadata.comments,
+                    "published_at": metadata.published_at,
+                    "media_metrics": media_metrics,
+                }
+                if config.classify_comments:
+                    analyze_kwargs["classify_comments"] = True
+                analytics = analyze_fn(**analyze_kwargs)
             except Exception as exc:
                 analytics = {"llm_error": str(exc)}
                 log(f"Aviso em {url}: análise de texto incompleta ({exc})")
@@ -437,6 +446,8 @@ def _build_run_metrics(
     comments_err = sum(1 for r in ok_records if r.comments_error)
     llm_ok = sum(1 for r in ok_records if (r.analytics or {}).get("llm"))
     llm_err = sum(1 for r in ok_records if (r.analytics or {}).get("llm_error"))
+    intent_ok = sum(1 for r in ok_records if (r.analytics or {}).get("comment_intents"))
+    intent_err = sum(1 for r in ok_records if (r.analytics or {}).get("intent_error"))
 
     def _rate(num: int, den: int) -> float | None:
         return round(num / den, 4) if den > 0 else None
@@ -455,11 +466,15 @@ def _build_run_metrics(
         "llm_requested": config.analyze_llm,
         "llm_ok": llm_ok if config.analyze_llm else 0,
         "llm_errors": llm_err if config.analyze_llm else 0,
+        "classify_comments_requested": config.classify_comments,
+        "intent_ok": intent_ok if config.classify_comments else 0,
+        "intent_errors": intent_err if config.classify_comments else 0,
         "stage_success_rates": {
             "pipeline_ok": _rate(n_ok, attempted),
             "frames_ok": _rate(frames_ok, n_ok) if config.extract_frames else None,
             "comments_ok": _rate(comments_ok, n_ok) if config.fetch_comments else None,
             "llm_ok": _rate(llm_ok, n_ok) if config.analyze_llm else None,
+            "intent_ok": _rate(intent_ok, n_ok) if config.classify_comments else None,
         },
     }
 

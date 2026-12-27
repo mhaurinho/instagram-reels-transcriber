@@ -256,8 +256,22 @@ def render_analytics_markdown(record: ReelRecord, *, heading: str = "##") -> lis
         dups = stats.get("duplicate_comments_filtered") or 0
         if dups:
             risk_bits.append(f"duplicados filtrados: {dups}")
+        ent = stats.get("sentiment_entropy") or {}
+        if ent.get("label") and ent.get("label") != "empty":
+            risk_bits.append(f"entropia {ent['bits']:.2f} ({ent['label']})")
+        uniq = stats.get("unique_commenters") or {}
+        if uniq.get("total"):
+            risk_bits.append(f"autores únicos {uniq['unique_authors']}/{uniq['total']} ({uniq['ratio'] * 100:.0f}%)")
         if risk_bits:
             lines.append("- Estatística/risco: " + " | ".join(risk_bits))
+    intents = analytics.get("comment_intents") or {}
+    if intents.get("intent_percents"):
+        parts = [f"{k} {v}%" for k, v in intents["intent_percents"].items()]
+        irony = intents.get("irony_count") or 0
+        extra = f" | irônicos: {irony}" if irony else ""
+        lines.append("- Intenções (LLM): " + ", ".join(parts) + extra)
+    if analytics.get("intent_error"):
+        lines.append(f"- Aviso intenções: {analytics['intent_error']}")
     questions = analytics.get("audience_questions") or []
     if questions:
         lines.append("- Perguntas da audiência:")

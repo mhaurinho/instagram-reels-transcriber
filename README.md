@@ -256,9 +256,13 @@ python3 reels.py --export-sna --output-dir output
 
 # Frames guiados pelo gancho (0.5s) e mudanças de cena reais detectadas pelo ffmpeg
 python3 reels.py URL --extract-frames --scene-frames
+
+# Classificação de intenção + ironia dos comentários em lote (1 chamada LLM) e export tabular DS
+python3 reels.py URL --fetch-comments --classify-comments --export-dataset --cookies cookies.json
+python3 reels.py --export-dataset --output-dir output
 ```
 
-Cada execução mede ritmo objetivo via `ffmpeg` (`scene_cuts`, `cuts_per_min`, `first_cut_sec`, `leading_silence_sec`), **WPM** da fala, deduplica comentários quase idênticos (Jaccard), calcula **IC de Wilson (95%)**, **índice de controvérsia** e **velocidade ajustada por idade**, e grava metadados, snapshots temporais (velocidade Δlikes/Δcomments), comentários e arestas (`mention_in_caption`, `comment_on`, `reply_to`, `mention_in_comment`) em `<output-dir>/reels.db` (desative com `--no-db`). `--export-sna` gera `sna_report.md` (com PageRank, TF-IDF e Outlier Score MAD por criador), `sna_edges.csv` (pronto para Gephi/`networkx`) e `sna_graph.json`.
+Cada execução mede ritmo objetivo via `ffmpeg` (`scene_cuts`, `cuts_per_min`, `first_cut_sec`, `leading_silence_sec`), **WPM** da fala, deduplica comentários quase idênticos (Jaccard), calcula **IC de Wilson (95%)**, **entropia de sentimento**, **diversidade de autores**, **índice de controvérsia**, **PMI** e **velocidade ajustada por idade**, gravando o **Feature Store tabular** + snapshots + comentários + arestas em `<output-dir>/reels.db` (desative com `--no-db`). `--export-sna` gera `sna_report.md` (PageRank, TF-IDF e Outliers MAD), `sna_edges.csv` e `sna_graph.json`. `--export-dataset` gera `reels_features.csv`, `comments_dataset.csv` e `features_report.md` (Spearman e Mann-Whitney U).
 
 `--fetch-comments` é opcional. Puxar comentários **costuma exigir `--cookies` de uma conta secundária**. Se o Instagram pedir login, bloquear ou der rate-limit, o CLI grava `comments_error` e segue com transcrição, frames e a análise de caption + transcript.
 

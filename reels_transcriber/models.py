@@ -52,6 +52,8 @@ class ReelComment:
     parent_author: str | None = None
     is_reply: bool = False
     mentions: list[str] = field(default_factory=list)
+    intent: str | None = None
+    is_ironic: bool | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
