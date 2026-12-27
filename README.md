@@ -4,38 +4,55 @@
 
 ![CI](https://github.com/mhaurinho/instagram-reels-transcriber/actions/workflows/ci.yml/badge.svg)
 
-CLI e skill open source para baixar e transcrever Reels do Instagram — um Reel, uma lista de URLs ou perfis de referência — e gerar notas em Markdown/JSON com caption, transcrição e métricas de engajamento.
+**Language:** English | [Português (BR)](README.pt-BR.md)
 
-Feito para criadores de conteúdo e para agentes de IA (Hermes / OpenClaw) em VPS Linux. Não usa a API oficial da Meta, que não expõe vídeos de perfis de terceiros.
+Turn a public Instagram Reel, a URL list, or reference profiles into Markdown/JSON notes with caption, transcript, engagement metrics, on-screen frames, and audience signals — built for creators and AI agents.
 
-## O que faz
+```bash
+git clone https://github.com/mhaurinho/instagram-reels-transcriber.git
+cd instagram-reels-transcriber
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+export GROQ_API_KEY=...   # or OPENAI_API_KEY, or: pip install faster-whisper
+python3 reels.py "https://www.instagram.com/reel/SHORTCODE/" --extract-frames --analyze-llm
+```
 
-- Transcreve um Reel ou Post (`/reel/...` ou `/p/...`)
-- Processa várias URLs (`--file urls.txt`)
-- Monitora perfis públicos (`@username`, `--profile` ou `--profiles-file referencias.txt`)
-- Pula Reels já transcritos, então a rotina semanal só busca o que é novo
-- Gera `digest-YYYY-MM-DD.md` e `.json` ordenados por engajamento, prontos para um agente extrair ideias
-- Extrai frames (`--extract-frames`) quando o Reel é só música + texto na tela
-- Faz text mining e sentimento locais (PT-BR + EN) em caption + transcript, e nos comentários se `--fetch-comments` estiver ativo
-- Resume o criativo com LLM só se você passar `--analyze-llm`
+![CLI demo: transcribe a Reel with frames and LLM analysis](assets/demo.gif)
 
-## Como funciona (passo a passo)
+Open-source CLI and agent skill for downloading and transcribing Instagram Reels — one Reel, a list of URLs, or reference profiles — then writing Markdown/JSON notes with caption, transcript, and engagement metrics.
 
-1. **Resolução de alvos.** O CLI aceita uma URL de Reel/Post, uma lista (`--file`) ou `@perfis` (`--profile` / `--profiles-file`). Reels já presentes em `processed.json` (ou já gravados em `output/`) são pulados, então a rotina seguinte só busca o que é novo.
-2. **Download de vídeo + áudio.** `yt-dlp` baixa a mídia. `--delay` (padrão `3.0`) pausa entre chamadas ao Instagram. Cookies de conta secundária são opcionais e entram com `--cookies` ou `IG_COOKIES_FILE`.
-3. **Duração real.** Se o Instagram/yt-dlp não informar a duração (ou o valor for `<= 0`), o pipeline lê o arquivo com `ffprobe` e grava `metadata.duration`.
-4. **Transcrição de áudio.** O padrão `--provider auto` usa Groq (`whisper-large-v3`), OpenAI (`gpt-transcribe`) ou `faster-whisper` local, nessa ordem, conforme a chave/instalação disponível.
-5. **Frames adaptativos.** Com `--extract-frames`, o `ffmpeg` salva imagens para ler texto na tela com visão: 1 frame abaixo de 4s, 2 frames entre 4s e 8s, 3 frames entre 8s e 15s, e até `--max-frames` a partir de 15s.
-6. **Comentários opcionais.** `--fetch-comments` coleta a amostra com `instaloader`. A falha (login, bloqueio, rate-limit) **não é fatal**: o CLI grava `comments_error` e segue.
-7. **Text mining e sentimento locais.** Sempre sobre caption + transcript, em PT-BR/EN: palavras-chave, bigramas, hashtags, CTAs, perguntas da audiência e polaridade (positivo / neutro / negativo).
-8. **Análise qualitativa opcional.** `--analyze-llm` faz uma chamada curta com `gpt-6-luna` (OpenAI, enviando até 4 frames como visão quando `--extract-frames` estiver ativo e usando `reasoning_effort="none"` para compatibilidade com `temperature`) ou o modelo Groq configurado e grava `hook_analysis`, `audience_sentiment_summary`, `top_objections`, `creative_angles` e `on_screen_text` em PT-BR.
-9. **Arquivos gerados.** Para cada Reel: `SHORTCODE.md` e `SHORTCODE.json` (com `comment_count` preservando a contagem total do Instagram e `comments` trazendo a lista coletada). No diretório de saída: `index.json`, `processed.json` e, quando houver Reels novos, `digest-YYYY-MM-DD.md` / `.json`.
+Built for content creators and AI agents (Hermes / OpenClaw) on Linux VPS hosts. It does not use the official Meta API, which does not expose videos from third-party profiles.
 
-## Formato ideal de output
+Full Brazilian Portuguese documentation: **[README.pt-BR.md](README.pt-BR.md)**.
 
-### A) O que o CLI grava
+## What it does
 
-Exemplo curto de `SHORTCODE.md` (o mesmo bloco aparece no `digest-YYYY-MM-DD.md`, com headings `###`):
+- Transcribes a Reel or Post (`/reel/...` or `/p/...`)
+- Processes multiple URLs (`--file urls.txt`)
+- Monitors public profiles (`@username`, `--profile`, or `--profiles-file referencias.txt`)
+- Skips Reels that were already transcribed, so a weekly run only fetches what is new
+- Writes `digest-YYYY-MM-DD.md` and `.json` sorted by engagement, ready for an agent to extract ideas
+- Extracts frames (`--extract-frames`) when the Reel is music plus on-screen text
+- Runs local text mining and sentiment (PT-BR + EN) on caption + transcript, and on comments when `--fetch-comments` is on
+- Summarizes the creative with an LLM only when you pass `--analyze-llm`
+
+## How it works (step by step)
+
+1. **Target resolution.** The CLI accepts a Reel/Post URL, a list (`--file`), or `@profiles` (`--profile` / `--profiles-file`). Reels already present in `processed.json` (or already written under `output/`) are skipped, so the next run only fetches what is new.
+2. **Video + audio download.** `yt-dlp` downloads the media. `--delay` (default `3.0`) pauses between Instagram requests. Secondary-account cookies are optional and come from `--cookies` or `IG_COOKIES_FILE`.
+3. **Real duration.** If Instagram/yt-dlp does not report duration (or the value is `<= 0`), the pipeline reads the file with `ffprobe` and stores `metadata.duration`.
+4. **Audio transcription.** Default `--provider auto` uses Groq (`whisper-large-v3`), OpenAI (`gpt-transcribe`), or local `faster-whisper`, in that order, depending on the available key/install.
+5. **Adaptive frames.** With `--extract-frames`, `ffmpeg` saves images so a vision model can read on-screen text: 1 frame under 4s, 2 frames between 4s and 8s, 3 frames between 8s and 15s, and up to `--max-frames` from 15s onward.
+6. **Optional comments.** `--fetch-comments` collects a sample with `instaloader`. Failure (login, block, rate-limit) **is not fatal**: the CLI writes `comments_error` and continues.
+7. **Local text mining and sentiment.** Always runs on caption + transcript, in PT-BR/EN: keywords, bigrams, hashtags, CTAs, audience questions, and polarity (positive / neutral / negative).
+8. **Optional qualitative analysis.** `--analyze-llm` makes one short call with `gpt-6-luna` (OpenAI, sending up to 4 frames as vision when `--extract-frames` is on, and using `reasoning_effort="none"` for `temperature` compatibility) or the configured Groq model, then writes `hook_analysis`, `audience_sentiment_summary`, `top_objections`, `creative_angles`, and `on_screen_text` in PT-BR.
+9. **Generated files.** For each Reel: `SHORTCODE.md` and `SHORTCODE.json` (with `comment_count` keeping Instagram’s total count and `comments` holding the collected list). In the output directory: `index.json`, `processed.json`, and, when there are new Reels, `digest-YYYY-MM-DD.md` / `.json`.
+
+## Ideal output format
+
+### A) What the CLI writes
+
+Short example of `SHORTCODE.md` (the same block appears in `digest-YYYY-MM-DD.md`, with `###` headings):
 
 ```markdown
 ---
@@ -93,11 +110,13 @@ Se o seu Reel perde gente no primeiro segundo, o problema quase nunca é o tema.
 - @bia (11 likes): salvei pra testar amanhã
 ```
 
-No digest, o mesmo conteúdo entra ordenado por views/likes/comentários, com um bloco `## N. @autor — SHORTCODE` por Reel novo.
+In the digest, the same content is sorted by views/likes/comments, with a `## N. @author — SHORTCODE` block per new Reel.
 
-### B) O que o agente devolve ao criador
+Markdown section titles stay in Brazilian Portuguese because the CLI writes notes for PT-BR creators and agents.
 
-Depois de ler o digest, o agente deve entregar, para cada Reel de referência, um bloco pronto para replicar o criativo no nicho do usuário:
+### B) What the agent returns to the creator
+
+After reading the digest, the agent should deliver, for each reference Reel, a block ready to replicate the creative in the user’s niche:
 
 ```markdown
 ## Diagnóstico do Reel
@@ -125,9 +144,9 @@ Talking head + texto na tela, ritmo rápido, 15–20s
 4. CTA no mesmo estilo (comentário, save ou DM)
 ```
 
-Não invente métricas. Use só o que estiver nos arquivos gerados.
+Do not invent metrics. Use only what is in the generated files.
 
-## Início rápido
+## Quick start
 
 ```bash
 sudo apt-get update && sudo apt-get install -y ffmpeg python3-venv
@@ -139,28 +158,28 @@ pip install -r requirements.txt
 python3 reels.py --doctor
 ```
 
-Escolha **um** provedor de transcrição (veja abaixo) e rode:
+Pick **one** transcription provider (see below) and run:
 
 ```bash
 python3 reels.py "https://www.instagram.com/reel/SHORTCODE/"
 ```
 
-Também funciona instalado:
+It also works as an installed package:
 
 ```bash
 pip install -e .
 reels-transcriber --help
 ```
 
-## Três opções de transcrição
+## Three transcription options
 
-O padrão é `--provider auto`:
+The default is `--provider auto`:
 
-1. **Groq** — se `GROQ_API_KEY` existir. Rápido e amigável ao free tier. Modelo padrão: `whisper-large-v3`.
-2. **OpenAI** — se `OPENAI_API_KEY` existir. Modelo padrão: `gpt-transcribe` (também aceita outro modelo via `--model` ou `OPENAI_WHISPER_MODEL`).
-3. **Local** — se `faster-whisper` estiver instalado. Sem chave de API.
+1. **Groq** — if `GROQ_API_KEY` is set. Fast and free-tier friendly. Default model: `whisper-large-v3`.
+2. **OpenAI** — if `OPENAI_API_KEY` is set. Default model: `gpt-transcribe` (you can also pass another model via `--model` or `OPENAI_WHISPER_MODEL`).
+3. **Local** — if `faster-whisper` is installed. No API key.
 
-A OpenAI desliga `whisper-1`, `gpt-4o-transcribe` e `gpt-4o-mini-transcribe` em **26 de fevereiro de 2027**; o substituto oficial para arquivo é `gpt-transcribe`. Chat e visão (`--analyze-llm` e leitura de frames) usam `gpt-6-luna`, substituto de `gpt-4o`, `gpt-4o-mini`, `gpt-4.1` e `gpt-4.1-mini` a partir de **14 de janeiro de 2027**. Os modelos podem ser trocados por variável de ambiente (`OPENAI_CHAT_MODEL`, `OPENAI_WHISPER_MODEL`). Groq (`whisper-large-v3`) e o modo local (`faster-whisper`) continuam funcionando sem depender da OpenAI.
+OpenAI is shutting down `whisper-1`, `gpt-4o-transcribe`, and `gpt-4o-mini-transcribe` on **February 26, 2027**; the official file replacement is `gpt-transcribe`. Chat and vision (`--analyze-llm` and frame reading) use `gpt-6-luna`, the replacement for `gpt-4o`, `gpt-4o-mini`, `gpt-4.1`, and `gpt-4.1-mini` starting **January 14, 2027**. Models can be swapped with environment variables (`OPENAI_CHAT_MODEL`, `OPENAI_WHISPER_MODEL`). Groq (`whisper-large-v3`) and local mode (`faster-whisper`) keep working without OpenAI.
 
 ```bash
 # Groq
@@ -176,105 +195,145 @@ pip install faster-whisper
 python3 reels.py URL --provider local --model base
 ```
 
-Se nenhum provedor estiver pronto, o CLI mostra o passo a passo de configuração.
+If no provider is ready, the CLI prints the setup steps.
 
-## Um Reel vs monitoramento de perfis
+## One Reel vs profile monitoring
 
 ```bash
-# Um Reel
+# One Reel
 python3 reels.py "https://www.instagram.com/reel/SHORTCODE/" --output-dir output
 
-# Várias URLs
+# Multiple URLs
 python3 reels.py --file examples/urls.txt --output-dir output
 
-# Um perfil
+# One profile
 python3 reels.py --profile @perfil --limit 8 --since 2026-01-01 --output-dir output
 
-# Lista de referências (modo incremental)
+# Reference list (incremental mode)
 cp examples/referencias.txt.example referencias.txt
-# edite referencias.txt com os @perfis reais
+# edit referencias.txt with real @profiles
 python3 reels.py --profiles-file referencias.txt --limit 8 --delay 3 --extract-frames --fetch-comments --output-dir output
 ```
 
-`--delay` (padrão `3.0`) pausa entre pedidos ao Instagram para proteger a sessão da conta secundária.
+`--delay` (default `3.0`) pauses between Instagram requests to protect the secondary-account session.
 
-Na segunda execução, Reels já presentes em `output/` ou em `output/processed.json` são pulados. Use `--force` para refazer.
+On the second run, Reels already present in `output/` or in `output/processed.json` are skipped. Use `--force` to redo them.
 
-## Saída
+## CLI flags
 
-Para cada Reel, o CLI cria uma pasta:
+Verified against `reels_transcriber/cli.py`:
+
+| Flag | Default | Purpose |
+|---|---|---|
+| `targets` | — | Reel/Post URL, `@username`, or profile URL |
+| `--file`, `-f` | — | File with one URL or profile per line |
+| `--profile`, `-p` | — | Monitor one profile (`@username` or URL) |
+| `--profiles-file` | — | Reference profiles file (one `@username` or URL per line) |
+| `--limit` | `12` | Max Reels per profile |
+| `--since` | — | Keep posts from this date (`YYYY-MM-DD`) |
+| `--provider` | `auto` | `auto`, `openai`, `groq`, or `local` |
+| `--model` | provider default | Override the transcription model |
+| `--language` | detect | Audio language (for example `pt`, `en`) |
+| `--output-dir`, `-o` | `output` | Output directory |
+| `--format` | `both` | `md`, `json`, or `both` |
+| `--force` | off | Retranscribe Reels that already exist |
+| `--cookies` | — | `cookies.txt` (Netscape) or `cookies.json` (Cookie-Editor) |
+| `--delay` | `3.0` | Seconds to wait between Instagram requests |
+| `--extract-frames` | off | Save representative frames for on-screen text |
+| `--max-frames` | `4` | Max frames per Reel |
+| `--scene-frames` | off | Prefer the hook frame (0.5s) and ffmpeg scene changes |
+| `--fetch-comments` | off | Collect comments (usually needs secondary-account `--cookies`) |
+| `--max-comments` | `50` | Max comments per Reel |
+| `--fetch-replies` | off | Collect comment replies (`reply_to` threads) for SNA |
+| `--max-replies-per-comment` | `5` | Max replies per comment |
+| `--analyze-llm` | off | Optional qualitative Groq/OpenAI summary |
+| `--db` | `<output-dir>/reels.db` | SQLite history/snapshot path |
+| `--no-db` | off | Disable automatic SQLite persistence |
+| `--export-sna` | off | Export SNA report and graph from SQLite |
+| `--doctor` | — | Check dependencies and providers |
+| `--version` | — | Print the package version |
+
+Useful environment variables: `GROQ_API_KEY`, `OPENAI_API_KEY`, `IG_COOKIES_FILE`, `OPENAI_WHISPER_MODEL`, `GROQ_WHISPER_MODEL`, `LOCAL_WHISPER_MODEL`, `OPENAI_CHAT_MODEL`, `GROQ_CHAT_MODEL`. The CLI also loads `.env` without overriding variables already set in the environment.
+
+CLI stdout is currently Brazilian Portuguese (`Provedor de transcrição`, `OK SHORTCODE`, `Concluído`, `Índice`).
+
+## Output
+
+For each Reel, the CLI creates a folder:
 
 ```
 output/
   SHORTCODE/
     SHORTCODE.md
     SHORTCODE.json
-    frames/frame_01.jpg   # se --extract-frames
+    frames/frame_01.jpg   # if --extract-frames
   index.json
   processed.json
   digest-2026-12-26.md
   digest-2026-12-26.json
 ```
 
-O Markdown traz YAML frontmatter (URL, autor, data, views, likes, comentários, provedor, idioma) + caption + transcript + seção `## Análise de texto e sentimento`. Com `--fetch-comments`, entra também `## Comentários em destaque`. O JSON do Reel inclui `analytics`, `comments` e `comments_error`. O digest junta os Reels **novos** da execução, ordenados por views/likes/comentários, e destaca temas, CTAs, sentimento e perguntas da audiência.
+The Markdown includes YAML frontmatter (URL, author, date, views, likes, comments, provider, language) + caption + transcript + a `## Análise de texto e sentimento` section. With `--fetch-comments`, it also includes `## Comentários em destaque`. The Reel JSON includes `analytics`, `comments`, and `comments_error`. The digest joins the **new** Reels from the run, sorted by views/likes/comments, and highlights themes, CTAs, sentiment, and audience questions.
 
-## Cookies e conta secundária
+`index.json` also stores `run_metrics` (`duration_sec_total`, `avg_sec_per_reel`, stage success rates). See **[docs/BENCHMARKS.md](docs/BENCHMARKS.md)**.
 
-Reels públicos muitas vezes baixam sem login. Monitorar perfil e puxar comentários costumam exigir sessão.
+## Cookies and secondary account
 
-1. Use uma **conta secundária** do Instagram, nunca a conta principal da marca.
-2. Exporte cookies com a extensão Cookie-Editor (`cookies.json`) ou no formato Netscape (`cookies.txt`).
-3. Aponte o arquivo:
+Public Reels often download without login. Profile monitoring and comment collection usually need a session.
+
+1. Use a **secondary** Instagram account, never the brand’s main account.
+2. Export cookies with the Cookie-Editor extension (`cookies.json`) or in Netscape format (`cookies.txt`).
+3. Point the CLI at the file:
 
 ```bash
 python3 reels.py --profiles-file referencias.txt --cookies cookies.json
-# ou
+# or
 export IG_COOKIES_FILE=cookies.json
 ```
 
-Há um modelo em `cookies.json.example`. Os arquivos reais estão no `.gitignore`. O CLI nunca registra valores de cookies — só a quantidade e os nomes.
+There is a template in `cookies.json.example`. Real cookie files are gitignored. The CLI never logs cookie values — only the count and names.
 
-**Limites conhecidos:** em VPS, o Instagram costuma bloquear a listagem de perfis (login exigido ou erro 429) mesmo com cookies válidos, e views não vêm pelo yt-dlp. Reels avulsos por URL funcionam sem login. Passo a passo de exportação, conta secundária e solução de problemas em **[docs/COOKIES.md](docs/COOKIES.md)**.
+**Known limits:** on a VPS, Instagram often blocks profile listing (login required or HTTP 429) even with valid cookies, and view counts do not come through yt-dlp. Standalone Reels by URL work without login. Export steps, secondary-account guidance, and troubleshooting are in **[docs/COOKIES.md](docs/COOKIES.md)**.
 
-## Frames para texto na tela
+## Frames for on-screen text
 
-Muitos Reels não têm fala. Com `--extract-frames` (e `--max-frames 4` por padrão), o `ffmpeg` salva imagens representativas e o Markdown/JSON aponta para elas. Um modelo com visão (`gpt-6-luna` e similares) consegue ler o texto na tela.
+Many Reels have no speech. With `--extract-frames` (and `--max-frames 4` by default), `ffmpeg` saves representative images and the Markdown/JSON points to them. A vision model (`gpt-6-luna` and similar) can read the on-screen text.
 
-## Comentários, text mining, sentimento e SNA
+## Comments, text mining, sentiment, and SNA
 
-A análise de texto roda sempre, em Python puro, sobre caption + transcript (com suporte Unicode para PT-BR, EN, árabe, cirílico etc.): palavras-chave, bigramas, hashtags, `@menções`, CTAs (`comenta`, `link na bio`, `dm`, `salva`...) e sentimento por léxico.
+Text analysis always runs, in pure Python, on caption + transcript (Unicode support for PT-BR, EN, Arabic, Cyrillic, and more): keywords, bigrams, hashtags, `@mentions`, CTAs (`comenta`, `link na bio`, `dm`, `salva`...) and lexicon sentiment.
 
 ```bash
-# Comentários (até 50 por padrão) + respostas (threads reply_to)
+# Comments (up to 50 by default) + replies (reply_to threads)
 python3 reels.py URL --fetch-comments --fetch-replies --max-comments 50 --cookies cookies.json
 
-# Resumo qualitativo via OpenAI (gpt-6-luna com visão + amostra balanceada de comentários) ou Groq
+# Qualitative summary via OpenAI (gpt-6-luna with vision + balanced comment sample) or Groq
 python3 reels.py URL --fetch-comments --analyze-llm --extract-frames --cookies cookies.json
 
-# Exportar histórico SQLite (<output-dir>/reels.db) para Social Network Analysis (SNA)
+# Export SQLite history (<output-dir>/reels.db) for Social Network Analysis (SNA)
 python3 reels.py --export-sna --output-dir output
 
-# Frames guiados pelo gancho (0.5s) e mudanças de cena reais detectadas pelo ffmpeg
+# Frames guided by the hook (0.5s) and real scene changes detected by ffmpeg
 python3 reels.py URL --extract-frames --scene-frames
 ```
 
-Cada execução mede ritmo objetivo via `ffmpeg` (`scene_cuts`, `cuts_per_min`, `first_cut_sec`, `leading_silence_sec`), **WPM** da fala, deduplica comentários quase idênticos (Jaccard), calcula **IC de Wilson (95%)**, **índice de controvérsia** e **velocidade ajustada por idade**, e grava metadados, snapshots temporais (velocidade Δlikes/Δcomments), comentários e arestas (`mention_in_caption`, `comment_on`, `reply_to`, `mention_in_comment`) em `<output-dir>/reels.db` (desative com `--no-db`). `--export-sna` gera `sna_report.md` (com PageRank, TF-IDF e Outlier Score MAD por criador), `sna_edges.csv` (pronto para Gephi/`networkx`) e `sna_graph.json`.
+Each run measures objective pacing via `ffmpeg` (`scene_cuts`, `cuts_per_min`, `first_cut_sec`, `leading_silence_sec`), speech **WPM**, deduplicates near-identical comments (Jaccard), computes a **Wilson 95% CI**, a **controversy index**, and **age-adjusted velocity**, and writes metadata, temporal snapshots (Δlikes/Δcomments velocity), comments, and edges (`mention_in_caption`, `comment_on`, `reply_to`, `mention_in_comment`) to `<output-dir>/reels.db` (disable with `--no-db`). `--export-sna` writes `sna_report.md` (with PageRank, TF-IDF, and MAD outlier score per creator), `sna_edges.csv` (ready for Gephi/`networkx`), and `sna_graph.json`.
 
-`--fetch-comments` é opcional. Puxar comentários **costuma exigir `--cookies` de uma conta secundária**. Se o Instagram pedir login, bloquear ou der rate-limit, o CLI grava `comments_error` e segue com transcrição, frames e a análise de caption + transcript.
+`--fetch-comments` is optional. Pulling comments **usually requires `--cookies` from a secondary account**. If Instagram asks for login, blocks the request, or rate-limits, the CLI writes `comments_error` and continues with transcription, frames, and caption + transcript analysis.
 
-`--analyze-llm` fica desligado por padrão. Se estiver ligado e existir `GROQ_API_KEY` ou `OPENAI_API_KEY`, o CLI faz **uma** chamada curta (OpenAI: `gpt-6-luna`, ou `OPENAI_CHAT_MODEL`) e grava `hook_analysis`, `audience_sentiment_summary`, `top_objections` e `creative_angles` em português (PT-BR). Se a API falhar, a transcrição não é perdida.
+`--analyze-llm` is off by default. When it is on and `GROQ_API_KEY` or `OPENAI_API_KEY` exists, the CLI makes **one** short call (OpenAI: `gpt-6-luna`, or `OPENAI_CHAT_MODEL`; Groq default: `llama-3.1-8b-instant`, or `GROQ_CHAT_MODEL`) and writes `hook_analysis`, `audience_sentiment_summary`, `top_objections`, `creative_angles`, `visual_hook`, `on_screen_text`, and `pacing_notes` in Portuguese (PT-BR). If the API fails, the transcript is kept.
 
-## Segurança e privacidade
+## Security and privacy
 
-- Não commite `cookies.json`, `cookies.txt` nem `.env`.
-- Prefira variáveis de ambiente para `OPENAI_API_KEY` e `GROQ_API_KEY`.
-- O áudio temporário fica em `tempfile.TemporaryDirectory` e é apagado ao fim de cada Reel.
-- Respeite os termos do Instagram e use a ferramenta só com conteúdo que você tem direito de analisar.
-- Esta ferramenta não publica nada e não envia cookies para os provedores de transcrição — só o áudio extraído.
+- Do not commit `cookies.json`, `cookies.txt`, or `.env`.
+- Prefer environment variables for `OPENAI_API_KEY` and `GROQ_API_KEY`.
+- Temporary audio lives in `tempfile.TemporaryDirectory` and is deleted after each Reel.
+- Respect Instagram’s terms and use the tool only with content you have the right to analyze.
+- This tool publishes nothing and does not send cookies to transcription providers — only the extracted audio.
 
-## Prompt pronto para o agente
+## Ready-made agent prompt
 
-Cole isto no Hermes / OpenClaw:
+Paste this into Hermes / OpenClaw:
 
 ```
 Você é meu agente de conteúdo. Use a skill em SKILL.md do repositório instagram-reels-transcriber.
@@ -293,13 +352,15 @@ Você é meu agente de conteúdo. Use a skill em SKILL.md do repositório instag
 11. Se eu pedir rotina, sugira um cron semanal e o comando incremental (o CLI pula Reels já transcritos).
 ```
 
-Exemplo de cron semanal (segunda, 9h):
+The skill and the copy-paste prompt stay in Brazilian Portuguese because the agent workflow is written for PT-BR creators. See **[SKILL.md](SKILL.md)**.
+
+Weekly cron example (Monday, 9:00):
 
 ```cron
 0 9 * * 1 cd /opt/instagram-reels-transcriber && .venv/bin/python reels.py --profiles-file referencias.txt --limit 8 --delay 3 --extract-frames --fetch-comments --output-dir output
 ```
 
-## Comandos úteis
+## Useful commands
 
 ```bash
 python3 reels.py --help
@@ -307,7 +368,7 @@ python3 reels.py --doctor
 python3 reels.py --version
 ```
 
-## Testes
+## Tests
 
 ```bash
 pip install pytest
@@ -315,35 +376,35 @@ pytest
 python3 scripts/eval_synthetic.py --check
 ```
 
-Os testes não precisam de credenciais do Instagram nem de chaves reais: URLs, cookies, digest, skip incremental e provedores são mockados. O benchmark sintético (F1 de sentimento/perguntas, stopwords PT/EN/AR, outliers MAD, SNA e vídeo sintético via `ffmpeg`) está documentado em **[docs/BENCHMARKS.md](docs/BENCHMARKS.md)**.
+The tests do not need Instagram credentials or real API keys: URLs, cookies, digest, incremental skip, and providers are mocked. The synthetic benchmark (sentiment/question F1, PT/EN/AR stopwords, MAD outliers, SNA, and synthetic `ffmpeg` video) is documented in **[docs/BENCHMARKS.md](docs/BENCHMARKS.md)**.
 
-## Comparativo, desafios e oportunidades
+## Comparison, challenges, and opportunities
 
-Este projeto não tenta competir com plataformas enterprise de social listening — o foco é resolver com honestidade e custo baixo o fluxo ponta a ponta de **inteligência criativa + agentes de IA para Reels** (sair de uma URL/perfil e chegar em dados estruturados, vídeo "assistido" e sinais reais da audiência).
+This project is not trying to compete with enterprise social-listening platforms. The goal is to solve, honestly and at low cost, the end-to-end flow of **creative intelligence + AI agents for Reels** (go from a URL/profile to structured data, a “watched” video, and real audience signals).
 
-### Como se compara ao status quo
+### How it compares to the status quo
 
-| Alternativa | Limite principal | Onde este projeto ganha |
+| Alternative | Main limit | Where this project wins |
 |---|---|---|
-| **Meta Graph API oficial** | Não expõe vídeos nem métricas de perfis de terceiros | Funciona direto por URL pública, sem precisar aprovar app na Meta |
-| **Scrapers SaaS pagos (ex.: Apify)** | Custo recorrente por crédito e saída crua (JSON sem contexto criativo) | Open source, local-first, SQLite próprio e zero lock-in |
-| **Colar link no ChatGPT / LLM** | Não assiste ao vídeo, não mede cortes nem coleta threads de comentários | Une áudio (`gpt-transcribe`/Groq/local) + frames do gancho + ritmo medido (`ffmpeg`) + replies + visão LLM |
-| **Fluxos n8n/Make improvisados** | Frágeis, sem testes, sem retry e suscetíveis a alucinação em música | VAD anti-alucinação, retry HTTP, `run_metrics`, SNA/PageRank/Outliers MAD e quality gate no CI |
+| **Official Meta Graph API** | Does not expose videos or metrics from third-party profiles | Works from a public URL, with no Meta app review |
+| **Paid SaaS scrapers (e.g. Apify)** | Recurring credit cost and raw output (JSON without creative context) | Open source, local-first, own SQLite, zero lock-in |
+| **Paste a link into ChatGPT / an LLM** | Does not watch the video, measure cuts, or collect comment threads | Combines audio (`gpt-transcribe`/Groq/local) + hook frames + measured pacing (`ffmpeg`) + replies + LLM vision |
+| **Improvised n8n/Make flows** | Fragile, untested, no retry, and prone to music hallucination | Anti-hallucination VAD, HTTP retry, `run_metrics`, SNA/PageRank/MAD outliers, and a CI quality gate |
 
-### Desafios e limites atuais (sem maquiagem)
+### Current challenges and limits (no sugarcoating)
 
-- **Escala em VPS/datacenter:** como não usa API oficial, o Instagram pode retornar `429` ou desafios mesmo com cookies válidos (use `--delay` maior ou `--file urls.txt` como plano B).
-- **Views (`n/d`):** `yt-dlp` e `instaloader` não recebem a contagem de visualizações — o ranking usa *likes* e *comentários*.
-- **Ironia sem LLM:** o léxico local é ótimo para triagem rápida e métricas de controvérsia, mas acertou `0.000` no diagnóstico sintético de ironia (por isso existe `--analyze-llm`).
-- **Interface de consumo:** hoje a saída é CLI, Markdown, JSON, CSV e SQLite — ainda não há painel web para usuários não técnicos.
+- **Scale on VPS/datacenter:** because it does not use the official API, Instagram may return `429` or challenges even with valid cookies (use a larger `--delay` or `--file urls.txt` as plan B).
+- **Views (`n/d`):** `yt-dlp` and `instaloader` do not receive view counts — ranking uses *likes* and *comments*.
+- **Irony without an LLM:** the local lexicon is strong for fast triage and controversy metrics, but scored `0.000` on the synthetic irony diagnostic (that is why `--analyze-llm` exists).
+- **Consumption UI:** output today is CLI, Markdown, JSON, CSV, and SQLite — there is no web dashboard yet for non-technical users.
 
-### Oportunidades de evolução
+### Evolution opportunities
 
-- **Classificação de intenção em lote (LLM):** rotular comentários em *elogio*, *dúvida*, *objeção*, *reclamação de suporte/produto*, *pedido de CTA* e *spam* em 1 chamada por Reel.
-- **Benchmark real anonimizado:** 50–100 comentários PT-BR rotulados manualmente para medir F1 real (incluindo ironia) comparando léxico puro vs. `gpt-6-luna`.
-- **Paralelismo controlado pós-download:** manter scraping em 1 thread com `--delay`, mas rodar `ffmpeg`/transcrição/visão LLM em paralelo para reduzir o tempo de lotes grandes.
-- **Fallback opcional de views** (via navegador headless) e **dashboard local leve** lendo diretamente `reels.db` (curva temporal, outliers MAD e grafo SNA interativo).
+- **Batch intent classification (LLM):** label comments as *praise*, *question*, *objection*, *support/product complaint*, *CTA request*, and *spam* in 1 call per Reel.
+- **Anonymized real benchmark:** 50–100 manually labeled PT-BR comments to measure real F1 (including irony), comparing pure lexicon vs. `gpt-6-luna`.
+- **Controlled parallelism after download:** keep scraping on 1 thread with `--delay`, but run `ffmpeg`/transcription/LLM vision in parallel to shorten large batches.
+- **Optional view-count fallback** (via headless browser) and a **light local dashboard** reading `reels.db` directly (time curve, MAD outliers, and interactive SNA graph).
 
-## Licença
+## License
 
-MIT. Veja `LICENSE`.
+MIT. See `LICENSE`.
