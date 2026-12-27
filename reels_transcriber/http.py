@@ -1,13 +1,19 @@
-"""Tiny HTTP helpers using the standard library (JSON + multipart uploads)."""
+"""Tiny HTTP helpers using the standard library (JSON + multipart uploads + retries)."""
 
 from __future__ import annotations
 
+import http.client
 import json
+import time
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+
+RETRYABLE_STATUS_CODES = {429, 502, 503, 504}
+DEFAULT_MAX_RETRIES = 2
+DEFAULT_RETRY_BACKOFF = 0.5
 
 
 class HttpError(RuntimeError):
@@ -17,29 +23,65 @@ class HttpError(RuntimeError):
         self.body = body
 
 
+def _open_with_retry(
+    request: Request,
+    *,
+    url: str,
+    timeout: int,
+    max_retries: int = DEFAULT_MAX_RETRIES,
+    backoff: float = DEFAULT_RETRY_BACKOFF,
+    sleep_fn: Callable[[float], None] = time.sleep,
+) -> bytes:
+    attempts = max(1, int(max_retries) + 1)
+    last_exc: HttpError | None = None
+    for attempt in range(attempts):
+        try:
+            with urlopen(request, timeout=timeout) as response:
+                return response.read()
+        except HTTPError as exc:
+            error_body = exc.read().decode("utf-8", errors="replace")
+            err = HttpError(
+                f"HTTP {exc.code} em {url}: {_safe_error_excerpt(error_body)}",
+                status=exc.code,
+                body=error_body,
+            )
+            last_exc = err
+            if exc.code in RETRYABLE_STATUS_CODES and attempt < attempts - 1:
+                sleep_fn(backoff * (2**attempt))
+                continue
+            raise err from exc
+        except (URLError, TimeoutError, ConnectionResetError, http.client.HTTPException, OSError) as exc:
+            reason = getattr(exc, "reason", exc)
+            err = HttpError(f"Falha de rede em {url}: {reason}")
+            last_exc = err
+            if attempt < attempts - 1:
+                sleep_fn(backoff * (2**attempt))
+                continue
+            raise err from exc
+    assert last_exc is not None
+    raise last_exc
+
+
 def post_json(
     url: str,
     payload: dict[str, Any],
     *,
     headers: dict[str, str],
     timeout: int = 60,
+    max_retries: int = DEFAULT_MAX_RETRIES,
+    backoff: float = DEFAULT_RETRY_BACKOFF,
 ) -> dict[str, Any]:
     body = json.dumps(payload).encode("utf-8")
     request_headers = dict(headers)
     request_headers.setdefault("Content-Type", "application/json")
     request = Request(url, data=body, headers=request_headers, method="POST")
-    try:
-        with urlopen(request, timeout=timeout) as response:
-            raw = response.read()
-    except HTTPError as exc:
-        error_body = exc.read().decode("utf-8", errors="replace")
-        raise HttpError(
-            f"HTTP {exc.code} em {url}: {_safe_error_excerpt(error_body)}",
-            status=exc.code,
-            body=error_body,
-        ) from exc
-    except URLError as exc:
-        raise HttpError(f"Falha de rede em {url}: {exc.reason}") from exc
+    raw = _open_with_retry(
+        request,
+        url=url,
+        timeout=timeout,
+        max_retries=max_retries,
+        backoff=backoff,
+    )
 
     try:
         parsed = json.loads(raw.decode("utf-8"))
@@ -57,23 +99,20 @@ def post_multipart(
     fields: dict[str, str | list[str]],
     files: dict[str, tuple[str, bytes, str]],
     timeout: int = 180,
+    max_retries: int = DEFAULT_MAX_RETRIES,
+    backoff: float = DEFAULT_RETRY_BACKOFF,
 ) -> dict[str, Any]:
     body, content_type = encode_multipart(fields, files)
     request_headers = dict(headers)
     request_headers["Content-Type"] = content_type
     request = Request(url, data=body, headers=request_headers, method="POST")
-    try:
-        with urlopen(request, timeout=timeout) as response:
-            raw = response.read()
-    except HTTPError as exc:
-        error_body = exc.read().decode("utf-8", errors="replace")
-        raise HttpError(
-            f"HTTP {exc.code} em {url}: {_safe_error_excerpt(error_body)}",
-            status=exc.code,
-            body=error_body,
-        ) from exc
-    except URLError as exc:
-        raise HttpError(f"Falha de rede em {url}: {exc.reason}") from exc
+    raw = _open_with_retry(
+        request,
+        url=url,
+        timeout=timeout,
+        max_retries=max_retries,
+        backoff=backoff,
+    )
 
     try:
         return json.loads(raw.decode("utf-8"))

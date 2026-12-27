@@ -249,6 +249,11 @@ def main(argv: list[str] | None = None) -> int:
     skipped = sum(1 for item in result.items if item.status == "skipped")
     errors = sum(1 for item in result.items if item.status == "error")
     print(f"Concluído: {ok} ok, {skipped} pulados, {errors} erros.")
+    metrics = result.run_metrics or {}
+    if metrics.get("duration_sec_total") is not None:
+        avg = metrics.get("avg_sec_per_reel")
+        avg_txt = f" ({avg}s/Reel)" if avg is not None else ""
+        print(f"Telemetria: {metrics['duration_sec_total']}s total{avg_txt}")
     if result.index_path:
         print(f"Índice: {result.index_path}")
     return 1 if errors and not ok else 0

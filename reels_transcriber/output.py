@@ -350,10 +350,11 @@ def write_index(
     *,
     provider: str | None,
     fmt: str,
+    run_metrics: dict[str, Any] | None = None,
 ) -> Path:
     output_dir.mkdir(parents=True, exist_ok=True)
     payload_items = [item.to_dict() for item in items]
-    payload = {
+    payload: dict[str, Any] = {
         "generated_at": utc_now_iso(),
         "provider": provider,
         "format": fmt,
@@ -363,6 +364,8 @@ def write_index(
         "error": sum(1 for item in payload_items if item["status"] == "error"),
         "items": payload_items,
     }
+    if run_metrics is not None:
+        payload["run_metrics"] = run_metrics
     path = output_dir / "index.json"
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return path

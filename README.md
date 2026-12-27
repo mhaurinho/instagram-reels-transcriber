@@ -312,9 +312,37 @@ python3 reels.py --version
 ```bash
 pip install pytest
 pytest
+python3 scripts/eval_synthetic.py --check
 ```
 
-Os testes não precisam de credenciais do Instagram nem de chaves reais: URLs, cookies, digest, skip incremental e provedores são mockados.
+Os testes não precisam de credenciais do Instagram nem de chaves reais: URLs, cookies, digest, skip incremental e provedores são mockados. O benchmark sintético (F1 de sentimento/perguntas, stopwords PT/EN/AR, outliers MAD, SNA e vídeo sintético via `ffmpeg`) está documentado em **[docs/BENCHMARKS.md](docs/BENCHMARKS.md)**.
+
+## Comparativo, desafios e oportunidades
+
+Este projeto não tenta competir com plataformas enterprise de social listening — o foco é resolver com honestidade e custo baixo o fluxo ponta a ponta de **inteligência criativa + agentes de IA para Reels** (sair de uma URL/perfil e chegar em dados estruturados, vídeo "assistido" e sinais reais da audiência).
+
+### Como se compara ao status quo
+
+| Alternativa | Limite principal | Onde este projeto ganha |
+|---|---|---|
+| **Meta Graph API oficial** | Não expõe vídeos nem métricas de perfis de terceiros | Funciona direto por URL pública, sem precisar aprovar app na Meta |
+| **Scrapers SaaS pagos (ex.: Apify)** | Custo recorrente por crédito e saída crua (JSON sem contexto criativo) | Open source, local-first, SQLite próprio e zero lock-in |
+| **Colar link no ChatGPT / LLM** | Não assiste ao vídeo, não mede cortes nem coleta threads de comentários | Une áudio (`gpt-transcribe`/Groq/local) + frames do gancho + ritmo medido (`ffmpeg`) + replies + visão LLM |
+| **Fluxos n8n/Make improvisados** | Frágeis, sem testes, sem retry e suscetíveis a alucinação em música | VAD anti-alucinação, retry HTTP, `run_metrics`, SNA/PageRank/Outliers MAD e quality gate no CI |
+
+### Desafios e limites atuais (sem maquiagem)
+
+- **Escala em VPS/datacenter:** como não usa API oficial, o Instagram pode retornar `429` ou desafios mesmo com cookies válidos (use `--delay` maior ou `--file urls.txt` como plano B).
+- **Views (`n/d`):** `yt-dlp` e `instaloader` não recebem a contagem de visualizações — o ranking usa *likes* e *comentários*.
+- **Ironia sem LLM:** o léxico local é ótimo para triagem rápida e métricas de controvérsia, mas acertou `0.000` no diagnóstico sintético de ironia (por isso existe `--analyze-llm`).
+- **Interface de consumo:** hoje a saída é CLI, Markdown, JSON, CSV e SQLite — ainda não há painel web para usuários não técnicos.
+
+### Oportunidades de evolução
+
+- **Classificação de intenção em lote (LLM):** rotular comentários em *elogio*, *dúvida*, *objeção*, *reclamação de suporte/produto*, *pedido de CTA* e *spam* em 1 chamada por Reel.
+- **Benchmark real anonimizado:** 50–100 comentários PT-BR rotulados manualmente para medir F1 real (incluindo ironia) comparando léxico puro vs. `gpt-6-luna`.
+- **Paralelismo controlado pós-download:** manter scraping em 1 thread com `--delay`, mas rodar `ffmpeg`/transcrição/visão LLM em paralelo para reduzir o tempo de lotes grandes.
+- **Fallback opcional de views** (via navegador headless) e **dashboard local leve** lendo diretamente `reels.db` (curva temporal, outliers MAD e grafo SNA interativo).
 
 ## Licença
 
