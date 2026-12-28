@@ -32,6 +32,7 @@ from .output import (
 from .profile import ProfileError, create_instaloader, list_profile_reels
 from .sna import export_sna
 from .store import default_db_path, export_datasets, save_record_to_db
+from .subtitles import spoken_hook_at_cut, write_subtitles
 from .transcribe import TranscriptionError, transcribe_audio
 from .urls import Target, canonical_reel_url, classify_target, load_profiles_file, load_targets_file
 
@@ -71,6 +72,7 @@ class PipelineConfig:
     export_sna: bool = False
     export_dataset: bool = False
     export_dashboard: bool = False
+    subtitles: bool = False
     workers: int = 1
 
 
@@ -470,12 +472,15 @@ def _finish_staged_job(
     """Fase 2 (paralelizável): ffmpeg, transcrição, frames, análise/LLM e escrita do Reel."""
     metadata = staged.metadata
     try:
-        transcript = transcribe_fn(
-            staged.audio_path,
-            provider=config.provider,
-            model=config.model,
-            language=config.language,
-        )
+        transcribe_kwargs: dict[str, object] = {
+            "provider": config.provider,
+            "model": config.model,
+            "language": config.language,
+        }
+        if config.subtitles and transcribe_fn is transcribe_audio:
+            transcribe_kwargs["timestamps"] = True
+        transcript = transcribe_fn(staged.audio_path, **transcribe_kwargs)
+        segments = list(getattr(transcript, "segments", None) or [])
         media_metrics: dict = {}
         try:
             media_metrics = analyze_media_pacing(staged.media_path, duration=metadata.duration)
@@ -526,6 +531,10 @@ def _finish_staged_job(
             analytics = {"llm_error": str(exc)}
             log(f"Aviso em {staged.url}: análise de texto incompleta ({exc})")
 
+        hook_at_cut = spoken_hook_at_cut(segments, media_metrics.get("first_cut_sec"))
+        if hook_at_cut is not None:
+            analytics.setdefault("spoken_at_first_cut", hook_at_cut)
+
         record = ReelRecord(
             metadata=metadata,
             transcript=transcript_text,
@@ -536,8 +545,22 @@ def _finish_staged_job(
             comments=staged.comments,
             comments_error=staged.comments_error,
             analytics=analytics,
+            segments=segments,
         )
         files = write_record(config.output_dir, record, config.fmt)
+        if config.subtitles:
+            if segments:
+                sub_files = write_subtitles(
+                    reel_dir(config.output_dir, metadata.shortcode),
+                    metadata.shortcode,
+                    segments,
+                )
+                files.update(sub_files)
+            elif record.provider == "openai" and "whisper-1" not in (record.model or "").lower():
+                log(
+                    f"Aviso em {staged.url}: modelo {record.model} não retorna timestamps; "
+                    "use --provider groq, --provider local ou --model whisper-1 para gerar .srt/.vtt."
+                )
         log(f"OK {metadata.shortcode} ({record.provider})")
         return (
             RunItem(

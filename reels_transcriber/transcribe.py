@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Callable
 
 from .http import HttpError, post_multipart, read_file_bytes
-from .models import TranscriptResult
+from .models import TranscriptResult, TranscriptSegment
 
 OPENAI_TRANSCRIBE_URL = "https://api.openai.com/v1/audio/transcriptions"
 GROQ_TRANSCRIBE_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
@@ -83,6 +83,7 @@ def transcribe_audio(
     provider: str,
     model: str | None = None,
     language: str | None = None,
+    timestamps: bool = False,
 ) -> TranscriptResult:
     resolved = resolve_provider(provider)
     chosen_model = default_model_for(resolved, model)
@@ -95,7 +96,7 @@ def transcribe_audio(
         "groq": transcribe_groq,
         "local": transcribe_local,
     }
-    return handlers[resolved](path, model=chosen_model, language=language)
+    return handlers[resolved](path, model=chosen_model, language=language, timestamps=timestamps)
 
 
 def transcribe_openai(
@@ -103,6 +104,7 @@ def transcribe_openai(
     *,
     model: str,
     language: str | None = None,
+    timestamps: bool = False,
 ) -> TranscriptResult:
     api_key = os.environ.get("OPENAI_API_KEY")
     if not api_key:
@@ -114,6 +116,7 @@ def transcribe_openai(
         model=model,
         language=language,
         provider="openai",
+        timestamps=timestamps,
     )
 
 
@@ -122,6 +125,7 @@ def transcribe_groq(
     *,
     model: str,
     language: str | None = None,
+    timestamps: bool = False,
 ) -> TranscriptResult:
     api_key = os.environ.get("GROQ_API_KEY")
     if not api_key:
@@ -133,6 +137,7 @@ def transcribe_groq(
         model=model,
         language=language,
         provider="groq",
+        timestamps=timestamps,
     )
 
 
@@ -141,6 +146,7 @@ def transcribe_local(
     *,
     model: str,
     language: str | None = None,
+    timestamps: bool = False,
 ) -> TranscriptResult:
     try:
         from faster_whisper import WhisperModel
@@ -160,15 +166,32 @@ def transcribe_local(
     if language:
         kwargs["language"] = language
     # Protege cache e inferência CTranslate2 quando --workers > 1.
+    parsed_segments: list[TranscriptSegment] = []
     with _LOCAL_MODEL_LOCK:
         whisper = _LOCAL_MODEL_CACHE.get(cache_key)
         if whisper is None:
             whisper = WhisperModel(model, device=device, compute_type=compute_type)
             _LOCAL_MODEL_CACHE[cache_key] = whisper
         segments, info = whisper.transcribe(str(audio_path), **kwargs)
-        text = " ".join(segment.text.strip() for segment in segments if segment.text).strip()
+        texts: list[str] = []
+        for segment in segments:
+            seg_text = (segment.text or "").strip()
+            if not seg_text:
+                continue
+            texts.append(seg_text)
+            start = getattr(segment, "start", None)
+            end = getattr(segment, "end", None)
+            if start is not None and end is not None:
+                parsed_segments.append(TranscriptSegment(start=float(start), end=float(end), text=seg_text))
+        text = " ".join(texts).strip()
     detected = getattr(info, "language", None) or language
-    return TranscriptResult(text=text, provider="local", model=model, language=detected)
+    return TranscriptResult(
+        text=text,
+        provider="local",
+        model=model,
+        language=detected,
+        segments=parsed_segments,
+    )
 
 
 def _openai_uses_languages_field(model: str) -> bool:
@@ -191,6 +214,32 @@ def _detected_language(payload: dict, fallback: str | None) -> str | None:
     return str(first) if first else None
 
 
+def _supports_verbose_json(provider: str, model: str) -> bool:
+    """Groq e whisper-1 suportam verbose_json com segmentos; gpt-transcribe não suporta."""
+    normalized = (model or "").strip().lower()
+    if provider == "groq":
+        return True
+    return provider == "openai" and normalized == "whisper-1"
+
+
+def _parse_segments(payload: dict) -> list[TranscriptSegment]:
+    raw = payload.get("segments") or []
+    result: list[TranscriptSegment] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        text = str(item.get("text") or "").strip()
+        if not text:
+            continue
+        try:
+            start = float(item.get("start", 0.0))
+            end = float(item.get("end", start))
+        except (TypeError, ValueError):
+            continue
+        result.append(TranscriptSegment(start=start, end=end, text=text))
+    return result
+
+
 def _transcribe_openai_compatible(
     audio_path: Path,
     *,
@@ -199,8 +248,10 @@ def _transcribe_openai_compatible(
     model: str,
     language: str | None,
     provider: str,
+    timestamps: bool = False,
 ) -> TranscriptResult:
-    fields: dict[str, str | list[str]] = {"model": model, "response_format": "json"}
+    response_format = "verbose_json" if (timestamps and _supports_verbose_json(provider, model)) else "json"
+    fields: dict[str, str | list[str]] = {"model": model, "response_format": response_format}
     if language:
         if provider == "openai" and _openai_uses_languages_field(model):
             fields["languages[]"] = [language]
@@ -219,11 +270,13 @@ def _transcribe_openai_compatible(
 
     text = str(payload.get("text") or "").strip()
     detected = _detected_language(payload, language)
+    segments = _parse_segments(payload)
     return TranscriptResult(
         text=text,
         provider=provider,
         model=model,
         language=detected,
+        segments=segments,
     )
 
 
