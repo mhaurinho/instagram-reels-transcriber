@@ -319,6 +319,21 @@ Exemplo de cron semanal (segunda, 9h):
 0 9 * * 1 cd /opt/instagram-reels-transcriber && .venv/bin/python reels.py --profiles-file referencias.txt --limit 8 --delay 3 --extract-frames --fetch-comments --output-dir output
 ```
 
+### Servidor MCP (Claude Desktop / Cursor / Antigravity)
+
+Servidor stdio JSON-RPC 2.0 sem dependências extras expondo `doctor`, `transcribe_reel`, `list_reels`, `get_sna_report` e `export_artifacts`:
+
+```json
+{
+  "mcpServers": {
+    "instagram-reels-transcriber": {
+      "command": "python3",
+      "args": ["/caminho/para/instagram-reels-transcriber/reels.py", "--mcp"]
+    }
+  }
+}
+```
+
 ## Comandos úteis
 
 ```bash
@@ -360,7 +375,7 @@ Este projeto não tenta competir com plataformas enterprise de social listening 
 ### Oportunidades de evolução
 
 - **Benchmark real anonimizado:** 50–100 comentários PT-BR rotulados manualmente para medir F1 real (incluindo ironia) comparando léxico puro vs. `gpt-6-luna`.
-- **Fallback opcional de views** (via navegador headless) e **servidor MCP leve** expondo transcrição, `reels.db`, SNA e dashboard para agentes.
+- **Fallback opcional de views** (via navegador headless).
 
 ## Licença
 

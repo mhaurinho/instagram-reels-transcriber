@@ -255,6 +255,7 @@ Verified against `reels_transcriber/cli.py`:
 | `--export-dashboard` | off | Export self-contained interactive HTML dashboard (`dashboard.html`) from SQLite |
 | `--subtitles` | off | Export `.srt`/`.vtt` subtitles with timestamps (Groq, local `faster-whisper`, or OpenAI `whisper-1`) |
 | `--workers` | `1` | Parallel post-download workers (`ffmpeg`, transcription, LLM); scraping stays serial |
+| `--mcp` | off | Run dependency-free MCP server (JSON-RPC 2.0 over stdio) for AI agents |
 | `--doctor` | — | Check dependencies and providers |
 | `--version` | — | Print the package version |
 
@@ -381,6 +382,21 @@ Weekly cron example (Monday, 9:00):
 0 9 * * 1 cd /opt/instagram-reels-transcriber && .venv/bin/python reels.py --profiles-file referencias.txt --limit 8 --delay 3 --extract-frames --fetch-comments --output-dir output
 ```
 
+### MCP Server (Claude Desktop / Cursor / Antigravity)
+
+Run the dependency-free JSON-RPC 2.0 stdio server exposing `doctor`, `transcribe_reel`, `list_reels`, `get_sna_report`, and `export_artifacts`:
+
+```json
+{
+  "mcpServers": {
+    "instagram-reels-transcriber": {
+      "command": "python3",
+      "args": ["/path/to/instagram-reels-transcriber/reels.py", "--mcp"]
+    }
+  }
+}
+```
+
 ## Useful commands
 
 ```bash
@@ -422,7 +438,7 @@ This project is not trying to compete with enterprise social-listening platforms
 ### Evolution opportunities
 
 - **Anonymized real benchmark:** 50–100 manually labeled PT-BR comments to measure real F1 (including irony), comparing pure lexicon vs. `gpt-6-luna`.
-- **Optional view-count fallback** (via headless browser) and lightweight **MCP server** wrapping transcription, `reels.db`, SNA, and dashboard tools.
+- **Optional view-count fallback** (via headless browser).
 
 ## License
 

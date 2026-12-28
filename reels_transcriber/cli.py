@@ -157,6 +157,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=1,
         help="Workers paralelos pós-download para ffmpeg, transcrição e LLM (padrão: 1).",
     )
+    parser.add_argument(
+        "--mcp",
+        action="store_true",
+        help="Executar servidor MCP (JSON-RPC 2.0 via stdio) para agentes de IA.",
+    )
     parser.add_argument("--doctor", action="store_true", help="Checar dependências e provedores.")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return parser
@@ -174,6 +179,11 @@ def main(argv: list[str] | None = None) -> int:
         code, report = run_doctor()
         sys.stdout.write(report)
         return code
+
+    if args.mcp:
+        from .mcp_server import serve_stdio
+
+        return serve_stdio()
 
     if args.limit is not None and args.limit <= 0:
         sys.stderr.write("--limit deve ser um inteiro positivo.\n")
