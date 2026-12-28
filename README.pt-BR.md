@@ -360,8 +360,8 @@ Este projeto não tenta competir com plataformas enterprise de social listening 
 ### Oportunidades de evolução
 
 - **Benchmark real anonimizado:** 50–100 comentários PT-BR rotulados manualmente para medir F1 real (incluindo ironia) comparando léxico puro vs. `gpt-6-luna`.
-- **Paralelismo controlado pós-download:** manter scraping em 1 thread com `--delay`, mas rodar `ffmpeg`/transcrição/visão LLM em paralelo para reduzir o tempo de lotes grandes.
-- **Fallback opcional de views** (via navegador headless) e gráficos de curva temporal de snapshots no `dashboard.html` conforme o histórico crescer.
+- **Legendas com timestamps (`.srt` / `.vtt`):** preservar tempos por segmento para cruzar falas com `first_cut_sec` do `ffmpeg`.
+- **Fallback opcional de views** (via navegador headless) e **servidor MCP leve** expondo transcrição, `reels.db`, SNA e dashboard para agentes.
 
 ## Licença
 

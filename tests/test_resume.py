@@ -1,7 +1,14 @@
 from pathlib import Path
 
 from reels_transcriber.models import ReelRecord
-from reels_transcriber.output import already_transcribed, is_processed, load_processed, mark_processed, save_processed, write_record
+from reels_transcriber.output import (
+    already_transcribed,
+    is_processed,
+    load_processed,
+    mark_processed,
+    save_processed,
+    write_record,
+)
 
 
 def test_processed_index_tracks_shortcodes(tmp_path: Path, sample_metadata):

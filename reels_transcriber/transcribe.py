@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import threading
 from pathlib import Path
 from typing import Callable
 
@@ -18,6 +19,7 @@ DEFAULT_LOCAL_MODEL = "base"
 
 PROVIDER_CHOICES = ("auto", "openai", "groq", "local")
 _LOCAL_MODEL_CACHE: dict[tuple[int, str, str, str], object] = {}
+_LOCAL_MODEL_LOCK = threading.Lock()
 
 
 class TranscriptionError(RuntimeError):
@@ -150,10 +152,6 @@ def transcribe_local(
     device = "cpu"
     compute_type = "int8"
     cache_key = (id(WhisperModel), model, device, compute_type)
-    whisper = _LOCAL_MODEL_CACHE.get(cache_key)
-    if whisper is None:
-        whisper = WhisperModel(model, device=device, compute_type=compute_type)
-        _LOCAL_MODEL_CACHE[cache_key] = whisper
     kwargs: dict[str, object] = {
         # Reduz alucinações clássicas ("Thanks for watching!") em Reels só com música.
         "vad_filter": True,
@@ -161,8 +159,14 @@ def transcribe_local(
     }
     if language:
         kwargs["language"] = language
-    segments, info = whisper.transcribe(str(audio_path), **kwargs)
-    text = " ".join(segment.text.strip() for segment in segments if segment.text).strip()
+    # Protege cache e inferência CTranslate2 quando --workers > 1.
+    with _LOCAL_MODEL_LOCK:
+        whisper = _LOCAL_MODEL_CACHE.get(cache_key)
+        if whisper is None:
+            whisper = WhisperModel(model, device=device, compute_type=compute_type)
+            _LOCAL_MODEL_CACHE[cache_key] = whisper
+        segments, info = whisper.transcribe(str(audio_path), **kwargs)
+        text = " ".join(segment.text.strip() for segment in segments if segment.text).strip()
     detected = getattr(info, "language", None) or language
     return TranscriptResult(text=text, provider="local", model=model, language=detected)
 

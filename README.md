@@ -253,6 +253,7 @@ Verified against `reels_transcriber/cli.py`:
 | `--export-sna` | off | Export SNA report and graph from SQLite |
 | `--export-dataset` | off | Export tabular Feature Store CSVs + DS report from SQLite |
 | `--export-dashboard` | off | Export self-contained interactive HTML dashboard (`dashboard.html`) from SQLite |
+| `--workers` | `1` | Parallel post-download workers (`ffmpeg`, transcription, LLM); scraping stays serial |
 | `--doctor` | — | Check dependencies and providers |
 | `--version` | — | Print the package version |
 
@@ -420,8 +421,8 @@ This project is not trying to compete with enterprise social-listening platforms
 ### Evolution opportunities
 
 - **Anonymized real benchmark:** 50–100 manually labeled PT-BR comments to measure real F1 (including irony), comparing pure lexicon vs. `gpt-6-luna`.
-- **Controlled parallelism after download:** keep scraping on 1 thread with `--delay`, but run `ffmpeg`/transcription/LLM vision in parallel to shorten large batches.
-- **Optional view-count fallback** (via headless browser) and temporal velocity charts inside `dashboard.html` once multi-snapshot collections accumulate.
+- **Timestamped subtitles (`.srt` / `.vtt`):** keep per-segment timings to line up spoken hooks with `first_cut_sec`.
+- **Optional view-count fallback** (via headless browser) and lightweight **MCP server** wrapping transcription, `reels.db`, SNA, and dashboard tools.
 
 ## License
 

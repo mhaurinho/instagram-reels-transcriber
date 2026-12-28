@@ -97,6 +97,7 @@ def test_apply_cookies_clears_empty_domain_and_sets_username():
 
 def test_list_profile_reels_skips_old_pinned_post(monkeypatch):
     from datetime import date, datetime
+
     from reels_transcriber.profile import list_profile_reels
 
     class FakePost:

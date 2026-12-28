@@ -1,12 +1,11 @@
 import json
 import shutil
 from pathlib import Path
-from urllib.error import HTTPError, URLError
+from urllib.error import HTTPError
 
 import pytest
 
 from reels_transcriber.http import HttpError, post_json
-from reels_transcriber.output import write_index
 from reels_transcriber.pipeline import PipelineConfig, run_pipeline
 from reels_transcriber.urls import classify_target
 from tests.conftest import FakeTranscript, fake_download

@@ -412,3 +412,77 @@ def test_pipeline_writes_fetched_comments_and_questions(tmp_path: Path):
     assert "como eu começo?" in markdown
     digest_json = json.loads(next(tmp_path.glob("digest-*.json")).read_text(encoding="utf-8"))
     assert digest_json["items"][0]["comments"][0]["author"] == "fã"
+
+
+def test_pipeline_workers_keeps_scraping_serial_and_transcribes_in_parallel(tmp_path: Path):
+    import threading
+    import time
+
+    from reels_transcriber.cli import main as cli_main
+    from reels_transcriber.store import connect_db
+
+    assert cli_main(["--workers", "0", "https://www.instagram.com/reel/W1/"]) == 2
+
+    lock = threading.Lock()
+    scrape_active = 0
+    max_scrape = 0
+    transcribe_active = 0
+    max_transcribe = 0
+    barrier = threading.Barrier(2, timeout=2.0)
+
+    def download(url, workdir, cookies_file=None):
+        nonlocal scrape_active, max_scrape
+        with lock:
+            scrape_active += 1
+            max_scrape = max(max_scrape, scrape_active)
+        time.sleep(0.02)
+        result = fake_download(url, workdir, cookies_file)
+        with lock:
+            scrape_active -= 1
+        return result
+
+    def fetch(shortcode, max_comments=50, cookies=None):
+        nonlocal scrape_active, max_scrape
+        with lock:
+            scrape_active += 1
+            max_scrape = max(max_scrape, scrape_active)
+        time.sleep(0.01)
+        with lock:
+            scrape_active -= 1
+        return []
+
+    def transcribe(audio_path, provider, model, language):
+        nonlocal transcribe_active, max_transcribe
+        with lock:
+            transcribe_active += 1
+            max_transcribe = max(max_transcribe, transcribe_active)
+        try:
+            barrier.wait()
+        except threading.BrokenBarrierError:
+            pass
+        time.sleep(0.02)
+        with lock:
+            transcribe_active -= 1
+        return FakeTranscript(text=f"texto {audio_path.parent.name}")
+
+    targets = [
+        classify_target("https://www.instagram.com/reel/WORK001/"),
+        classify_target("https://www.instagram.com/reel/WORK002/"),
+        classify_target("https://www.instagram.com/reel/WORK003/"),
+    ]
+    res = run_pipeline(
+        targets,
+        PipelineConfig(output_dir=tmp_path, delay=0, fetch_comments=True, workers=3),
+        download_fn=download,
+        fetch_comments_fn=fetch,
+        transcribe_fn=transcribe,
+        sleep_fn=lambda _s: None,
+        log=lambda _m: None,
+    )
+    assert [item.shortcode for item in res.items] == ["WORK001", "WORK002", "WORK003"]
+    assert all(item.status == "ok" for item in res.items)
+    assert max_scrape == 1
+    assert max_transcribe >= 2
+    with connect_db(tmp_path / "reels.db") as conn:
+        rows = [r[0] for r in conn.execute("SELECT shortcode FROM reels ORDER BY shortcode")]
+    assert rows == ["WORK001", "WORK002", "WORK003"]

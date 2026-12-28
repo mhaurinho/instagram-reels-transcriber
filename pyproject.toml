@@ -19,7 +19,7 @@ dependencies = [
 
 [project.optional-dependencies]
 local = ["faster-whisper>=1.0.0"]
-dev = ["pytest>=8.0"]
+dev = ["pytest>=8.0", "ruff>=0.8"]
 
 [project.scripts]
 reels-transcriber = "reels_transcriber.cli:main"
@@ -34,3 +34,11 @@ include = ["reels_transcriber*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W"]
+ignore = ["E501"]

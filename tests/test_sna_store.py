@@ -6,7 +6,7 @@ from reels_transcriber.analytics import (
     extract_mentions,
     mine_text,
 )
-from reels_transcriber.comments import comment_from_instaloader, fetch_reel_comments
+from reels_transcriber.comments import fetch_reel_comments
 from reels_transcriber.models import ReelComment, ReelMetadata, ReelRecord
 from reels_transcriber.sna import compute_sna_report, export_sna
 from reels_transcriber.store import open_db, save_record_to_db
