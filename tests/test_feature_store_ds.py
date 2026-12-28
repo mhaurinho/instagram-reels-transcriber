@@ -3,7 +3,7 @@ import json
 import sqlite3
 from pathlib import Path
 
-from reels_transcriber.analytics import analyze_creative, classify_comments_with_llm
+from reels_transcriber.analytics import analyze_creative
 from reels_transcriber.models import ReelComment, ReelMetadata, ReelRecord
 from reels_transcriber.output import render_markdown
 from reels_transcriber.stats import (
@@ -14,7 +14,7 @@ from reels_transcriber.stats import (
     spearman_correlation,
     unique_commenter_ratio,
 )
-from reels_transcriber.store import export_datasets, open_db, save_record_to_db
+from reels_transcriber.store import export_datasets, save_record_to_db
 
 
 def test_sentiment_entropy_distinguishes_polarized_from_apathetic():

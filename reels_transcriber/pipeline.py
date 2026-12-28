@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import tempfile
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -69,6 +71,20 @@ class PipelineConfig:
     export_sna: bool = False
     export_dataset: bool = False
     export_dashboard: bool = False
+    workers: int = 1
+
+
+@dataclass
+class _StagedJob:
+    url: str
+    shortcode: str
+    profile_meta: ReelMetadata | None
+    tmpdir: tempfile.TemporaryDirectory[str]
+    audio_path: Path
+    media_path: Path
+    metadata: ReelMetadata
+    comments: list[ReelComment]
+    comments_error: str | None
 
 
 @dataclass
@@ -208,29 +224,101 @@ def run_pipeline(
         if not jobs:
             log("Nenhum Reel encontrado para processar.")
 
-        for index, (url, profile_meta) in enumerate(jobs):
-            if index > 0 and config.delay > 0:
-                sleep_fn(config.delay)
-            item, record = _process_one(
-                url,
-                profile_meta,
-                config,
-                processed=processed,
-                cookies_file=netscape_cookie_file,
-                cookies=cookies,
-                comments_loader=comments_loader,
-                download_fn=download_fn,
-                transcribe_fn=transcribe_fn,
-                extract_frames_fn=extract_frames_fn,
-                fetch_comments_fn=fetch_comments_fn,
-                analyze_fn=analyze_fn,
-                log=log,
-            )
+        def _commit_outcome(item: RunItem, record: ReelRecord | None) -> None:
             result.items.append(item)
             if record is not None:
                 result.records.append(record)
                 result.provider = record.provider
                 mark_processed(processed, record)
+                if config.use_db:
+                    db_target = config.db_path or default_db_path(config.output_dir)
+                    try:
+                        save_record_to_db(db_target, record)
+                    except Exception as exc:
+                        log(f"Aviso em {record.metadata.url}: falha ao gravar histórico SQLite ({exc})")
+
+        if config.workers <= 1:
+            for index, (url, profile_meta) in enumerate(jobs):
+                if index > 0 and config.delay > 0:
+                    sleep_fn(config.delay)
+                skipped, staged = _stage_download_and_comments(
+                    url,
+                    profile_meta,
+                    config,
+                    processed=processed,
+                    cookies_file=netscape_cookie_file,
+                    cookies=cookies,
+                    comments_loader=comments_loader,
+                    download_fn=download_fn,
+                    fetch_comments_fn=fetch_comments_fn,
+                    log=log,
+                )
+                if skipped is not None:
+                    _commit_outcome(skipped, None)
+                    continue
+                assert staged is not None
+                item, record = _finish_staged_job(
+                    staged,
+                    config,
+                    transcribe_fn=transcribe_fn,
+                    extract_frames_fn=extract_frames_fn,
+                    analyze_fn=analyze_fn,
+                    log=log,
+                )
+                _commit_outcome(item, record)
+        else:
+            slot_results: list[tuple[RunItem, ReelRecord | None] | None] = [None] * len(jobs)
+            staged_entries: list[tuple[int, _StagedJob]] = []
+            for index, (url, profile_meta) in enumerate(jobs):
+                if index > 0 and config.delay > 0:
+                    sleep_fn(config.delay)
+                skipped, staged = _stage_download_and_comments(
+                    url,
+                    profile_meta,
+                    config,
+                    processed=processed,
+                    cookies_file=netscape_cookie_file,
+                    cookies=cookies,
+                    comments_loader=comments_loader,
+                    download_fn=download_fn,
+                    fetch_comments_fn=fetch_comments_fn,
+                    log=log,
+                )
+                if skipped is not None:
+                    slot_results[index] = (skipped, None)
+                elif staged is not None:
+                    staged_entries.append((index, staged))
+
+            log_lock = threading.Lock()
+
+            def safe_log(message: str) -> None:
+                with log_lock:
+                    log(message)
+
+            if staged_entries:
+                max_workers = max(1, min(config.workers, len(staged_entries)))
+                with ThreadPoolExecutor(max_workers=max_workers) as pool:
+                    futures = [
+                        (
+                            idx,
+                            pool.submit(
+                                _finish_staged_job,
+                                staged,
+                                config,
+                                transcribe_fn=transcribe_fn,
+                                extract_frames_fn=extract_frames_fn,
+                                analyze_fn=analyze_fn,
+                                log=safe_log,
+                            ),
+                        )
+                        for idx, staged in staged_entries
+                    ]
+                    for idx, future in futures:
+                        slot_results[idx] = future.result()
+
+            for entry in slot_results:
+                if entry is not None:
+                    _commit_outcome(entry[0], entry[1])
     finally:
         if cookie_tmpdir is not None:
             cookie_tmpdir.cleanup()
@@ -269,7 +357,7 @@ def run_pipeline(
     return result
 
 
-def _process_one(
+def _stage_download_and_comments(
     url: str,
     profile_meta: ReelMetadata | None,
     config: PipelineConfig,
@@ -279,12 +367,10 @@ def _process_one(
     cookies: list[Cookie] | None,
     comments_loader: object | None = None,
     download_fn: DownloadFn,
-    transcribe_fn: TranscribeFn,
-    extract_frames_fn: ExtractFramesFn,
     fetch_comments_fn: FetchCommentsFn,
-    analyze_fn: AnalyzeFn,
     log: Callable[[str], None],
-) -> tuple[RunItem, ReelRecord | None]:
+) -> tuple[RunItem | None, _StagedJob | None]:
+    """Fase 1 (serial): respeita --delay e mantém scraping/cookies numa única thread."""
     shortcode = profile_meta.shortcode if profile_meta else None
     if shortcode is None:
         from .urls import extract_shortcode
@@ -310,121 +396,52 @@ def _process_one(
             None,
         )
 
+    tmpdir = tempfile.TemporaryDirectory(prefix="reels-")
     try:
-        with tempfile.TemporaryDirectory(prefix="reels-") as tmp:
-            workdir = Path(tmp)
-            audio_path, downloaded_meta, media_path = download_fn(
-                url,
-                workdir,
-                cookies_file=cookies_file,
-            )
-            metadata = merge_metadata(downloaded_meta, profile_meta)
-            _fill_duration_from_media(metadata, media_path)
-            transcript = transcribe_fn(
-                audio_path,
-                provider=config.provider,
-                model=config.model,
-                language=config.language,
-            )
-            media_metrics: dict = {}
+        workdir = Path(tmpdir.name)
+        audio_path, downloaded_meta, media_path = download_fn(
+            url,
+            workdir,
+            cookies_file=cookies_file,
+        )
+        metadata = merge_metadata(downloaded_meta, profile_meta)
+        _fill_duration_from_media(metadata, media_path)
+
+        comments: list[ReelComment] = []
+        comments_error: str | None = None
+        if config.fetch_comments:
             try:
-                media_metrics = analyze_media_pacing(media_path, duration=metadata.duration)
-            except Exception as exc:
-                log(f"Aviso em {url}: métricas de ritmo não medidas ({exc})")
-
-            frame_paths: list[Path] = []
-            frames: list[str] = []
-            if config.extract_frames:
-                frames_dir = reel_dir(config.output_dir, metadata.shortcode) / "frames"
-                try:
-                    extract_kwargs: dict[str, object] = {
-                        "duration": metadata.duration,
-                        "max_frames": config.max_frames,
-                    }
-                    if config.scene_frames and extract_frames_fn is extract_frames:
-                        extract_kwargs["smart_scenes"] = True
-                        extract_kwargs["cut_timestamps"] = media_metrics.get("cut_timestamps")
-                    extracted = extract_frames_fn(
-                        media_path,
-                        frames_dir,
-                        **extract_kwargs,
-                    )
-                    frame_paths = [Path(path) for path in extracted]
-                    frames = [_display_frame_path(path, config.output_dir) for path in frame_paths]
-                except FrameExtractionError as exc:
-                    # Frames são um extra: não perder a transcrição por causa deles.
-                    log(f"Aviso em {url}: frames não extraídos ({exc})")
-
-            comments: list[ReelComment] = []
-            comments_error: str | None = None
-            if config.fetch_comments:
-                try:
-                    comment_kwargs: dict[str, object] = {
-                        "max_comments": config.max_comments,
-                        "cookies": cookies,
-                    }
-                    if comments_loader is not None and fetch_comments_fn is fetch_reel_comments:
-                        comment_kwargs["loader"] = comments_loader
-                    if fetch_comments_fn is fetch_reel_comments:
-                        comment_kwargs["fetch_replies"] = config.fetch_replies
-                        comment_kwargs["max_replies_per_comment"] = config.max_replies_per_comment
-                    comments = list(fetch_comments_fn(metadata.shortcode, **comment_kwargs))
-                except Exception as exc:
-                    # Comentários são um extra: login/rate-limit não pode derrubar o Reel.
-                    comments_error = str(exc) if str(exc) else CommentsError.__name__
-                    log(f"Aviso em {url}: comentários não coletados ({comments_error})")
-
-            transcript_text = getattr(transcript, "text", str(transcript))
-            try:
-                analyze_kwargs: dict[str, object] = {
-                    "caption": metadata.caption,
-                    "transcript": transcript_text,
-                    "comments": comments,
-                    "analyze_llm": config.analyze_llm,
-                    "frames": [str(path) for path in frame_paths],
-                    "duration": metadata.duration,
-                    "likes": metadata.likes,
-                    "comment_count": metadata.comments,
-                    "published_at": metadata.published_at,
-                    "media_metrics": media_metrics,
+                comment_kwargs: dict[str, object] = {
+                    "max_comments": config.max_comments,
+                    "cookies": cookies,
                 }
-                if config.classify_comments:
-                    analyze_kwargs["classify_comments"] = True
-                analytics = analyze_fn(**analyze_kwargs)
+                if comments_loader is not None and fetch_comments_fn is fetch_reel_comments:
+                    comment_kwargs["loader"] = comments_loader
+                if fetch_comments_fn is fetch_reel_comments:
+                    comment_kwargs["fetch_replies"] = config.fetch_replies
+                    comment_kwargs["max_replies_per_comment"] = config.max_replies_per_comment
+                comments = list(fetch_comments_fn(metadata.shortcode, **comment_kwargs))
             except Exception as exc:
-                analytics = {"llm_error": str(exc)}
-                log(f"Aviso em {url}: análise de texto incompleta ({exc})")
+                # Comentários são um extra: login/rate-limit não pode derrubar o Reel.
+                comments_error = str(exc) if str(exc) else CommentsError.__name__
+                log(f"Aviso em {url}: comentários não coletados ({comments_error})")
 
-            record = ReelRecord(
+        return (
+            None,
+            _StagedJob(
+                url=url,
+                shortcode=metadata.shortcode or shortcode or "",
+                profile_meta=profile_meta,
+                tmpdir=tmpdir,
+                audio_path=audio_path,
+                media_path=media_path,
                 metadata=metadata,
-                transcript=transcript_text,
-                provider=getattr(transcript, "provider", config.provider),
-                model=getattr(transcript, "model", config.model or ""),
-                language=getattr(transcript, "language", config.language),
-                frames=frames,
                 comments=comments,
                 comments_error=comments_error,
-                analytics=analytics,
-            )
-            files = write_record(config.output_dir, record, config.fmt)
-            if config.use_db:
-                db_file = config.db_path or default_db_path(config.output_dir)
-                try:
-                    save_record_to_db(db_file, record)
-                except Exception as exc:
-                    log(f"Aviso em {url}: falha ao gravar histórico SQLite ({exc})")
-            log(f"OK {metadata.shortcode} ({record.provider})")
-            return (
-                RunItem(
-                    shortcode=metadata.shortcode,
-                    url=metadata.url,
-                    status="ok",
-                    files=files,
-                    author=metadata.author,
-                ),
-                record,
-            )
-    except (DownloadError, TranscriptionError, ProfileError, FrameExtractionError, OSError) as exc:
+            ),
+        )
+    except (DownloadError, ProfileError, OSError) as exc:
+        tmpdir.cleanup()
         log(f"Erro em {url}: {exc}")
         return (
             RunItem(
@@ -436,6 +453,116 @@ def _process_one(
             ),
             None,
         )
+    except Exception:
+        tmpdir.cleanup()
+        raise
+
+
+def _finish_staged_job(
+    staged: _StagedJob,
+    config: PipelineConfig,
+    *,
+    transcribe_fn: TranscribeFn,
+    extract_frames_fn: ExtractFramesFn,
+    analyze_fn: AnalyzeFn,
+    log: Callable[[str], None],
+) -> tuple[RunItem, ReelRecord | None]:
+    """Fase 2 (paralelizável): ffmpeg, transcrição, frames, análise/LLM e escrita do Reel."""
+    metadata = staged.metadata
+    try:
+        transcript = transcribe_fn(
+            staged.audio_path,
+            provider=config.provider,
+            model=config.model,
+            language=config.language,
+        )
+        media_metrics: dict = {}
+        try:
+            media_metrics = analyze_media_pacing(staged.media_path, duration=metadata.duration)
+        except Exception as exc:
+            log(f"Aviso em {staged.url}: métricas de ritmo não medidas ({exc})")
+
+        frame_paths: list[Path] = []
+        frames: list[str] = []
+        if config.extract_frames:
+            frames_dir = reel_dir(config.output_dir, metadata.shortcode) / "frames"
+            try:
+                extract_kwargs: dict[str, object] = {
+                    "duration": metadata.duration,
+                    "max_frames": config.max_frames,
+                }
+                if config.scene_frames and extract_frames_fn is extract_frames:
+                    extract_kwargs["smart_scenes"] = True
+                    extract_kwargs["cut_timestamps"] = media_metrics.get("cut_timestamps")
+                extracted = extract_frames_fn(
+                    staged.media_path,
+                    frames_dir,
+                    **extract_kwargs,
+                )
+                frame_paths = [Path(path) for path in extracted]
+                frames = [_display_frame_path(path, config.output_dir) for path in frame_paths]
+            except FrameExtractionError as exc:
+                # Frames são um extra: não perder a transcrição por causa deles.
+                log(f"Aviso em {staged.url}: frames não extraídos ({exc})")
+
+        transcript_text = getattr(transcript, "text", str(transcript))
+        try:
+            analyze_kwargs: dict[str, object] = {
+                "caption": metadata.caption,
+                "transcript": transcript_text,
+                "comments": staged.comments,
+                "analyze_llm": config.analyze_llm,
+                "frames": [str(path) for path in frame_paths],
+                "duration": metadata.duration,
+                "likes": metadata.likes,
+                "comment_count": metadata.comments,
+                "published_at": metadata.published_at,
+                "media_metrics": media_metrics,
+            }
+            if config.classify_comments:
+                analyze_kwargs["classify_comments"] = True
+            analytics = analyze_fn(**analyze_kwargs)
+        except Exception as exc:
+            analytics = {"llm_error": str(exc)}
+            log(f"Aviso em {staged.url}: análise de texto incompleta ({exc})")
+
+        record = ReelRecord(
+            metadata=metadata,
+            transcript=transcript_text,
+            provider=getattr(transcript, "provider", config.provider),
+            model=getattr(transcript, "model", config.model or ""),
+            language=getattr(transcript, "language", config.language),
+            frames=frames,
+            comments=staged.comments,
+            comments_error=staged.comments_error,
+            analytics=analytics,
+        )
+        files = write_record(config.output_dir, record, config.fmt)
+        log(f"OK {metadata.shortcode} ({record.provider})")
+        return (
+            RunItem(
+                shortcode=metadata.shortcode,
+                url=metadata.url,
+                status="ok",
+                files=files,
+                author=metadata.author,
+            ),
+            record,
+        )
+    except (DownloadError, TranscriptionError, ProfileError, FrameExtractionError, OSError) as exc:
+        log(f"Erro em {staged.url}: {exc}")
+        return (
+            RunItem(
+                shortcode=staged.shortcode,
+                url=staged.url,
+                status="error",
+                error=str(exc),
+                author=staged.profile_meta.author if staged.profile_meta else None,
+            ),
+            None,
+        )
+    finally:
+        staged.tmpdir.cleanup()
 
 
 def _build_run_metrics(

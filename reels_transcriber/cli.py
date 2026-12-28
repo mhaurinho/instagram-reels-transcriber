@@ -146,6 +146,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Exportar dashboard HTML interativo autossuficiente (dashboard.html) sobre o SQLite.",
     )
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="Workers paralelos pós-download para ffmpeg, transcrição e LLM (padrão: 1).",
+    )
     parser.add_argument("--doctor", action="store_true", help="Checar dependências e provedores.")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return parser
@@ -178,6 +184,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.max_replies_per_comment < 0:
         sys.stderr.write("--max-replies-per-comment não pode ser negativo.\n")
+        return 2
+    if args.workers <= 0:
+        sys.stderr.write("--workers deve ser um inteiro positivo.\n")
         return 2
 
     try:
@@ -271,6 +280,7 @@ def main(argv: list[str] | None = None) -> int:
         export_sna=args.export_sna,
         export_dataset=args.export_dataset,
         export_dashboard=args.export_dashboard,
+        workers=args.workers,
     )
     result = run_pipeline(targets, config)
     ok = sum(1 for item in result.items if item.status == "ok")
