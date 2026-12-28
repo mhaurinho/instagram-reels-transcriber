@@ -44,8 +44,18 @@ Cada execução real grava em `index.json` o bloco `run_metrics`:
 | OpenAI + `--fetch-replies` + `--export-sna` | ~**90s** | 3/3 OK (261 coment./resp., 1 retry interno do `instaloader`) |
 | OpenAI + `--fetch-replies` + `--scene-frames` + cortes/silêncio + SNA | ~**110s** | 3/3 OK (1 reset `[Errno 10054]` antes da adição do retry em `http.py`) |
 
-## 4. Limites conhecidos e próximos passos de medição
+## 4. Comparativo léxico local vs. LLM (`scripts/eval_comments_compare.py`)
+
+Para comparar léxico puro vs. classificação em lote (`classify_comments_with_llm`) sem commitar comentários raspados nem PII, passe qualquer CSV ou JSONL rotulado manualmente (`text`, `expected_sentiment`, `expected_intent`, `expected_ironic`):
+
+```bash
+python3 scripts/eval_comments_compare.py                         # offline, fixture sintético
+python3 scripts/eval_comments_compare.py --with-llm              # exige OPENAI_API_KEY ou GROQ_API_KEY válida
+python3 scripts/eval_comments_compare.py --input labels.csv --with-llm --out-md compare.md
+```
+
+## 5. Limites conhecidos e próximos passos de medição
 
 - **Views** continuam `n/d` via `yt-dlp`/`instaloader`.
 - **VPS/datacenter:** risco de `429`/challenge permanece alto mesmo com cookies válidos (use `--file urls.txt` como plano B).
-- **Ironia real PT-BR/EN e sentimento textual em AR/RU:** evoluir com um conjunto real anonimizado (50–100 comentários rotulados manualmente) comparando léxico puro vs. classificação em lote por LLM.
+- **Ironia real PT-BR/EN e sentimento textual em AR/RU:** usar `eval_comments_compare.py --input labels.csv --with-llm` com 50–100 comentários rotulados localmente para medir F1 real (incluindo ironia) e registrar os resultados sem expor dados pessoais.

@@ -7,6 +7,46 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 
 ## [Não publicado]
 
+## [1.2.0] - 2026-12-28
+
+Ciclo de robustez, performance, legendas sincronizadas, integração MCP e
+avaliação comparativa léxico × LLM.
+
+### Adicionado
+
+- Paralelismo pós-download (`--workers`) com `ThreadPoolExecutor` mantendo
+  scraping (`yt-dlp` / `instaloader`), `processed.json`, `digest` e SQLite
+  seriais e determinísticos, além de `_LOCAL_MODEL_LOCK` no `faster-whisper`
+  ([#21](https://github.com/mhaurinho/instagram-reels-transcriber/pull/21)).
+- Lint `ruff` no `pyproject.toml` e como quality gate no CI
+  ([#21](https://github.com/mhaurinho/instagram-reels-transcriber/pull/21)).
+- Exportação de legendas `.srt`/`.vtt` (`--subtitles`) em Groq, `faster-whisper`
+  local e OpenAI `whisper-1` (mantendo `gpt-transcribe` em `json`), além do
+  cruzamento `spoken_at_first_cut` com `first_cut_sec` do `ffmpeg`
+  ([#22](https://github.com/mhaurinho/instagram-reels-transcriber/pull/22)).
+- Servidor MCP leve em stdlib puro (JSON-RPC 2.0 via stdio, `--mcp` ou
+  `python3 -m reels_transcriber.mcp_server`) expondo `doctor`, `transcribe_reel`,
+  `list_reels`, `get_sna_report` e `export_artifacts`
+  ([#23](https://github.com/mhaurinho/instagram-reels-transcriber/pull/23)).
+- Harness comparativo `scripts/eval_comments_compare.py` (CSV/JSONL rotulado
+  localmente ou fixture sintético) medindo Accuracy, Macro-F1 e detecção de
+  ironia entre léxico local e `classify_comments_with_llm`
+  ([#24](https://github.com/mhaurinho/instagram-reels-transcriber/pull/24)).
+- Painéis **Top PageRank Nodes**, **Cross-Creator Audience** e **Snapshot Growth
+  Curve** (SVG multi-linha) no `dashboard.html`
+  ([#20](https://github.com/mhaurinho/instagram-reels-transcriber/pull/20)).
+
+### Corrigido
+
+- Deduplicação unificada de snapshots (`LATEST_COMMENTS_SQL` e
+  `LATEST_EDGES_SQL`) entre `store.py`, `sna.py` e `dashboard.py`, evitando
+  inflar PageRank/comentários/arestas em coletas repetidas sem apagar threads
+  quando um run pula `--fetch-comments`
+  ([#20](https://github.com/mhaurinho/instagram-reels-transcriber/pull/20)).
+- Leitura de `.env` com `utf-8-sig` (BOM no Windows), suporte a prefixo
+  `export ` e stripping seguro apenas de aspas externas
+  ([#20](https://github.com/mhaurinho/instagram-reels-transcriber/pull/20)).
+
 ## [1.1.0] - 2026-12-28
 
 Evolução de inteligência criativa, Ciência de Dados, SNA, confiabilidade e
@@ -143,6 +183,7 @@ no mesmo dia, com base no `git log` e nos PRs mergeados.
 - `--since` ignora posts fixados antigos e segue a varredura do perfil
   ([#9](https://github.com/mhaurinho/instagram-reels-transcriber/pull/9)).
 
-[Não publicado]: https://github.com/mhaurinho/instagram-reels-transcriber/compare/v1.1.0...HEAD
+[Não publicado]: https://github.com/mhaurinho/instagram-reels-transcriber/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/mhaurinho/instagram-reels-transcriber/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/mhaurinho/instagram-reels-transcriber/compare/750290c5b0e76a454ea5cc84552e9e340e87dd3b...v1.1.0
 [1.0.0]: https://github.com/mhaurinho/instagram-reels-transcriber/commit/750290c5b0e76a454ea5cc84552e9e340e87dd3b
