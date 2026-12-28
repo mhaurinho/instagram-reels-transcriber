@@ -12,6 +12,7 @@ from typing import Callable
 from .analytics import analyze_creative
 from .comments import CommentsError, fetch_reel_comments
 from .cookies import Cookie, load_cookies, resolve_cookies_path, write_netscape_file
+from .dashboard import export_dashboard
 from .digest import write_digest
 from .download import DownloadError, download_reel_media, merge_metadata
 from .frames import FrameExtractionError, analyze_media_pacing, extract_frames, probe_duration
@@ -67,6 +68,7 @@ class PipelineConfig:
     db_path: Path | None = None
     export_sna: bool = False
     export_dataset: bool = False
+    export_dashboard: bool = False
 
 
 @dataclass
@@ -79,6 +81,7 @@ class PipelineResult:
     db_path: str | None = None
     sna_files: dict[str, str] = field(default_factory=dict)
     dataset_files: dict[str, str] = field(default_factory=dict)
+    dashboard_path: str | None = None
     run_metrics: dict[str, object] = field(default_factory=dict)
 
 
@@ -260,6 +263,9 @@ def run_pipeline(
     if config.export_dataset and db_file.is_file():
         result.dataset_files = export_datasets(db_file, config.output_dir)
         log(f"Dataset: {result.dataset_files['reels_csv']}")
+    if config.export_dashboard and db_file.is_file():
+        result.dashboard_path = export_dashboard(db_file, config.output_dir)
+        log(f"Dashboard: {result.dashboard_path}")
     return result
 
 

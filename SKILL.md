@@ -93,9 +93,9 @@ Na rotina seguinte, rode o **mesmo comando**. Só entram Reels novos.
 4. Transcreve o áudio (`gpt-transcribe` / Groq `whisper-large-v3` / `faster-whisper`).
 5. Com `--extract-frames`, extrai frames adaptativos (1 / 2 / 3 / até `--max-frames` conforme a duração); com `--scene-frames`, ancora o 1º frame no gancho (0.5s) e prioriza mudanças de cena reais detectadas pelo `ffmpeg`.
 6. Com `--fetch-comments`, coleta comentários via `instaloader` (falha não fatal). Adicione `--fetch-replies` para capturar threads `reply_to`.
-7. Mede ritmo (`scene_cuts`, `cuts_per_min`, `first_cut_sec`, `leading_silence_sec`, `wpm`), estatística (IC Wilson 95%, `comment_to_like_ratio`, índice de controvérsia, deduplicação Jaccard), text mining/sentimento (Unicode), `@menções` e persiste snapshots/arestas em `<output-dir>/reels.db` (`--export-sna` gera `sna_report.md` com PageRank, TF-IDF e outliers MAD, além de `sna_edges.csv` e `sna_graph.json`).
-8. Com `--analyze-llm`, pede o resumo qualitativo (`gpt-6-luna` ou Groq) em PT-BR com amostra balanceada de comentários (top likes, negativos, positivos e perguntas).
-9. Grava `SHORTCODE.md`, `SHORTCODE.json`, `index.json`, `processed.json` e o digest do dia.
+7. Mede ritmo (`scene_cuts`, `cuts_per_min`, `first_cut_sec`, `leading_silence_sec`, `wpm`), estatística (IC Wilson 95%, `comment_to_like_ratio`, índice de controvérsia, entropia de sentimento, autores únicos, deduplicação Jaccard), text mining/sentimento (Unicode), `@menções` e persiste snapshots/Feature Store/arestas em `<output-dir>/reels.db` (`--export-sna` gera `sna_report.md`, `sna_edges.csv` e `sna_graph.json`; `--export-dataset` gera `reels_features.csv`, `comments_dataset.csv` e `features_report.md`; `--export-dashboard` gera `dashboard.html` offline interativo).
+8. Com `--analyze-llm`, pede o resumo qualitativo (`gpt-6-luna` ou Groq) em PT-BR com amostra balanceada de comentários (top likes, negativos, positivos e perguntas). Com `--classify-comments`, classifica intenções e ironia dos comentários em lote (1 chamada LLM por Reel).
+9. Grava `SHORTCODE.md`, `SHORTCODE.json`, `index.json`, `processed.json` e o digest do dia. Veja exemplos anonimizados em `examples/sample_output/`.
 
 ## Como ler a saída
 

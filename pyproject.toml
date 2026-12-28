@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "instagram-reels-transcriber"
-version = "1.0.0"
+version = "1.1.0"
 description = "CLI e skill para baixar e transcrever Reels do Instagram em Markdown/JSON com métricas."
 readme = "README.md"
 license = "MIT"
