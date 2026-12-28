@@ -7,6 +7,52 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 
 ## [Não publicado]
 
+## [1.1.0] - 2026-12-28
+
+Evolução de inteligência criativa, Ciência de Dados, SNA, confiabilidade e
+empacotamento open source.
+
+### Adicionado
+
+- Persistência automática em SQLite (`<output-dir>/reels.db`, desativável com
+  `--no-db`) com histórico temporal de snapshots, comentários, arestas sociais
+  e migração automática para o Feature Store tabular ([#14](https://github.com/mhaurinho/instagram-reels-transcriber/pull/14), [#17](https://github.com/mhaurinho/instagram-reels-transcriber/pull/17)).
+- Exportador SNA em Python puro (`--export-sna` → `sna_report.md`,
+  `sna_edges.csv`, `sna_graph.json`), coleta opcional de threads `--fetch-replies`
+  e extração de `@menções` ([#14](https://github.com/mhaurinho/instagram-reels-transcriber/pull/14)).
+- Estatística e ritmo objetivo via `ffmpeg`: `scene_cuts`, `cuts_per_min`,
+  `first_cut_sec`, `leading_silence_sec`, `--scene-frames`, WPM, IC Wilson 95%,
+  índice de controvérsia, deduplicação Jaccard, TF-IDF, PageRank e outliers
+  MAD em `log1p(likes)` ([#15](https://github.com/mhaurinho/instagram-reels-transcriber/pull/15)).
+- Benchmarks sintéticos (`tests/fixtures/synthetic_eval.json`,
+  `scripts/eval_synthetic.py`, `docs/BENCHMARKS.md`), quality gate com `ffmpeg`
+  no CI, retry HTTP com backoff exponencial, `run_metrics` em `index.json` e
+  seção comparativa no README ([#16](https://github.com/mhaurinho/instagram-reels-transcriber/pull/16)).
+- Feature Store DS (`--export-dataset` → `reels_features.csv`,
+  `comments_dataset.csv`, `features_report.md`), entropia de sentimento,
+  diversidade de autores, bigramas PMI, correlações de Spearman, lifts
+  Mann-Whitney U e classificação em lote de intenções/ironia dos comentários via
+  LLM (`--classify-comments`) ([#17](https://github.com/mhaurinho/instagram-reels-transcriber/pull/17)).
+- Documentação bilíngue (`README.md` em inglês, `README.pt-BR.md` em PT-BR) e
+  demo animada em `assets/demo.gif` ([#18](https://github.com/mhaurinho/instagram-reels-transcriber/pull/18)).
+- Dashboard HTML interativo autossuficiente (`--export-dashboard` →
+  `dashboard.html`, stdlib puro, zero CDNs externos) com KPIs, scatter
+  controvérsia × likes, mix de intenções/sentimento, tabela ordenável expansível
+  e grafo SNA interativo em canvas ([#19](https://github.com/mhaurinho/instagram-reels-transcriber/pull/19)).
+- Saídas de exemplo sintéticas/anonimizadas em `examples/sample_output/`
+  (`sample_reel.md`, `sna_report.md`, `features_report.md`, `dashboard.html`)
+  ([#19](https://github.com/mhaurinho/instagram-reels-transcriber/pull/19)).
+
+### Modificado
+
+- Amostra balanceada de comentários no `--analyze-llm` e tokenização Unicode
+  multilíngue (PT-BR, EN, árabe e cirílico) ([#14](https://github.com/mhaurinho/instagram-reels-transcriber/pull/14)).
+
+### Corrigido
+
+- Context manager `connect_db()` fechando conexões SQLite no Windows para evitar
+  `WinError 32` ([#16](https://github.com/mhaurinho/instagram-reels-transcriber/pull/16)).
+
 ## [1.0.0] - 2026-12-26
 
 Versão inicial do pacote (`pyproject.toml` e `reels_transcriber.__version__`).
@@ -97,5 +143,6 @@ no mesmo dia, com base no `git log` e nos PRs mergeados.
 - `--since` ignora posts fixados antigos e segue a varredura do perfil
   ([#9](https://github.com/mhaurinho/instagram-reels-transcriber/pull/9)).
 
-[Não publicado]: https://github.com/mhaurinho/instagram-reels-transcriber/compare/750290c5b0e76a454ea5cc84552e9e340e87dd3b...HEAD
+[Não publicado]: https://github.com/mhaurinho/instagram-reels-transcriber/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/mhaurinho/instagram-reels-transcriber/compare/750290c5b0e76a454ea5cc84552e9e340e87dd3b...v1.1.0
 [1.0.0]: https://github.com/mhaurinho/instagram-reels-transcriber/commit/750290c5b0e76a454ea5cc84552e9e340e87dd3b

@@ -264,9 +264,21 @@ python3 reels.py URL --extract-frames --scene-frames
 # Classificação de intenção + ironia dos comentários em lote (1 chamada LLM) e export tabular DS
 python3 reels.py URL --fetch-comments --classify-comments --export-dataset --cookies cookies.json
 python3 reels.py --export-dataset --output-dir output
+
+# Dashboard HTML interativo autossuficiente (zero CDNs externos)
+python3 reels.py --export-dashboard --output-dir output
 ```
 
-Cada execução mede ritmo objetivo via `ffmpeg` (`scene_cuts`, `cuts_per_min`, `first_cut_sec`, `leading_silence_sec`), **WPM** da fala, deduplica comentários quase idênticos (Jaccard), calcula **IC de Wilson (95%)**, **entropia de sentimento**, **diversidade de autores**, **índice de controvérsia**, **PMI** e **velocidade ajustada por idade**, gravando o **Feature Store tabular** + snapshots + comentários + arestas em `<output-dir>/reels.db` (desative com `--no-db`). `--export-sna` gera `sna_report.md` (PageRank, TF-IDF e Outliers MAD), `sna_edges.csv` e `sna_graph.json`. `--export-dataset` gera `reels_features.csv`, `comments_dataset.csv` e `features_report.md` (Spearman e Mann-Whitney U).
+Cada execução mede ritmo objetivo via `ffmpeg` (`scene_cuts`, `cuts_per_min`, `first_cut_sec`, `leading_silence_sec`), **WPM** da fala, deduplica comentários quase idênticos (Jaccard), calcula **IC de Wilson (95%)**, **entropia de sentimento**, **diversidade de autores**, **índice de controvérsia**, **PMI** e **velocidade ajustada por idade**, gravando o **Feature Store tabular** + snapshots + comentários + arestas em `<output-dir>/reels.db` (desative com `--no-db`). `--export-sna` gera `sna_report.md` (PageRank, TF-IDF e Outliers MAD), `sna_edges.csv` e `sna_graph.json`. `--export-dataset` gera `reels_features.csv`, `comments_dataset.csv` e `features_report.md` (Spearman e Mann-Whitney U). `--export-dashboard` gera um `dashboard.html` offline único com KPIs, scatter controvérsia × likes, distribuição de intenções/sentimento, tabela ordenável expansível e grafo SNA interativo.
+
+### Exemplos de saída (sintéticos / anonimizados)
+
+Veja [`examples/sample_output/`](examples/sample_output/) para arquivos de exemplo gerados pelos módulos reais (sem perfis pessoais ou comentários raspados):
+
+- [`sample_reel.md`](examples/sample_output/sample_reel.md) — nota completa com frames, ritmo, estatística, intenções, ironia e top comentários
+- [`sna_report.md`](examples/sample_output/sna_report.md) — PageRank, audiência cruzada, threads de resposta, co-ocorrência de hashtags, TF-IDF e outliers MAD
+- [`features_report.md`](examples/sample_output/features_report.md) — correlações de Spearman, lifts Mann-Whitney U e mix de intenções LLM
+- [`dashboard.html`](examples/sample_output/dashboard.html) — dashboard interativo offline (baixe e abra em qualquer navegador)
 
 `--fetch-comments` é opcional. Puxar comentários **costuma exigir `--cookies` de uma conta secundária**. Se o Instagram pedir login, bloquear ou der rate-limit, o CLI grava `comments_error` e segue com transcrição, frames e a análise de caption + transcript.
 
@@ -342,15 +354,14 @@ Este projeto não tenta competir com plataformas enterprise de social listening 
 
 - **Escala em VPS/datacenter:** como não usa API oficial, o Instagram pode retornar `429` ou desafios mesmo com cookies válidos (use `--delay` maior ou `--file urls.txt` como plano B).
 - **Views (`n/d`):** `yt-dlp` e `instaloader` não recebem a contagem de visualizações — o ranking usa *likes* e *comentários*.
-- **Ironia sem LLM:** o léxico local é ótimo para triagem rápida e métricas de controvérsia, mas acertou `0.000` no diagnóstico sintético de ironia (por isso existe `--analyze-llm`).
-- **Interface de consumo:** hoje a saída é CLI, Markdown, JSON, CSV e SQLite — ainda não há painel web para usuários não técnicos.
+- **Ironia sem LLM:** o léxico local é ótimo para triagem rápida e métricas de controvérsia, mas acertou `0.000` no diagnóstico sintético de ironia (use `--analyze-llm` ou `--classify-comments` quando ironia importar).
+- **Dashboard local estático:** `--export-dashboard` gera um snapshot HTML offline único (zero servidor/CDN), não um app web multiusuário hospedado.
 
 ### Oportunidades de evolução
 
-- **Classificação de intenção em lote (LLM):** rotular comentários em *elogio*, *dúvida*, *objeção*, *reclamação de suporte/produto*, *pedido de CTA* e *spam* em 1 chamada por Reel.
 - **Benchmark real anonimizado:** 50–100 comentários PT-BR rotulados manualmente para medir F1 real (incluindo ironia) comparando léxico puro vs. `gpt-6-luna`.
 - **Paralelismo controlado pós-download:** manter scraping em 1 thread com `--delay`, mas rodar `ffmpeg`/transcrição/visão LLM em paralelo para reduzir o tempo de lotes grandes.
-- **Fallback opcional de views** (via navegador headless) e **dashboard local leve** lendo diretamente `reels.db` (curva temporal, outliers MAD e grafo SNA interativo).
+- **Fallback opcional de views** (via navegador headless) e gráficos de curva temporal de snapshots no `dashboard.html` conforme o histórico crescer.
 
 ## Licença
 

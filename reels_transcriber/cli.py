@@ -8,6 +8,7 @@ from pathlib import Path
 
 from . import __version__
 from .cookies import CookieError, cookie_safe_summary, load_cookies, resolve_cookies_path
+from .dashboard import export_dashboard
 from .doctor import run_doctor
 from .envfile import load_dotenv
 from .output import FORMAT_CHOICES
@@ -140,6 +141,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Exportar Feature Store tabular (reels_features.csv, comments_dataset.csv, features_report.md).",
     )
+    parser.add_argument(
+        "--export-dashboard",
+        action="store_true",
+        help="Exportar dashboard HTML interativo autossuficiente (dashboard.html) sobre o SQLite.",
+    )
     parser.add_argument("--doctor", action="store_true", help="Checar dependências e provedores.")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return parser
@@ -190,7 +196,7 @@ def main(argv: list[str] | None = None) -> int:
     db_path = Path(args.db) if args.db else default_db_path(output_dir)
 
     if not targets:
-        if args.export_sna or args.export_dataset:
+        if args.export_sna or args.export_dataset or args.export_dashboard:
             if not db_path.is_file():
                 sys.stderr.write(f"Banco SQLite não encontrado: {db_path}\n")
                 return 2
@@ -203,9 +209,12 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"Features CSV: {ds_files['reels_csv']}")
                 print(f"Comentários CSV: {ds_files['comments_csv']}")
                 print(f"Relatório DS: {ds_files['report_md']}")
+            if args.export_dashboard:
+                dash_path = export_dashboard(db_path, output_dir)
+                print(f"Dashboard HTML: {dash_path}")
             return 0
         sys.stderr.write(
-            "Informe uma URL, --file, --profile, --profiles-file, --export-sna, --export-dataset ou use --doctor.\n"
+            "Informe uma URL, --file, --profile, --profiles-file, --export-sna, --export-dataset, --export-dashboard ou use --doctor.\n"
         )
         return 2
 
@@ -261,6 +270,7 @@ def main(argv: list[str] | None = None) -> int:
         db_path=db_path if not args.no_db else None,
         export_sna=args.export_sna,
         export_dataset=args.export_dataset,
+        export_dashboard=args.export_dashboard,
     )
     result = run_pipeline(targets, config)
     ok = sum(1 for item in result.items if item.status == "ok")
