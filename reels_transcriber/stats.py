@@ -270,3 +270,234 @@ def compute_pagerank(
 
     ranked = sorted(ranks.items(), key=lambda pair: pair[1], reverse=True)
     return [(node, round(score, 6)) for node, score in ranked]
+
+
+def sentiment_entropy(positive: int, neutral: int, negative: int) -> dict[str, Any]:
+    """Entropia de Shannon do mix de sentimento: separa consenso apático de polarização."""
+    counts = [max(0, int(positive)), max(0, int(neutral)), max(0, int(negative))]
+    total = sum(counts)
+    if total == 0:
+        return {"bits": 0.0, "normalized": 0.0, "label": "empty"}
+    probs = [c / total for c in counts if c > 0]
+    bits = -sum(p * math.log2(p) for p in probs)
+    max_bits = math.log2(3.0)
+    norm = bits / max_bits if max_bits > 0 else 0.0
+    pos_p, neu_p, neg_p = counts[0] / total, counts[1] / total, counts[2] / total
+    if pos_p >= 0.25 and neg_p >= 0.25:
+        label = "polarized"
+    elif pos_p >= 0.70:
+        label = "consensus_positive"
+    elif neg_p >= 0.70:
+        label = "consensus_negative"
+    elif neu_p >= 0.70:
+        label = "consensus_neutral"
+    else:
+        label = "mixed"
+    return {
+        "bits": round(bits, 4),
+        "normalized": round(norm, 4),
+        "label": label,
+    }
+
+
+def unique_commenter_ratio(comments: Iterable[Any]) -> dict[str, Any]:
+    """Mede diversidade de autores nos comentários (detecta flood/concentração)."""
+    authors: list[str] = []
+    for comment in comments:
+        raw = getattr(comment, "author", None)
+        handle = str(raw or "").strip().lstrip("@").lower()
+        if handle:
+            authors.append(handle)
+    total = len(authors)
+    if total == 0:
+        return {"total": 0, "unique_authors": 0, "ratio": 0.0, "top1_share": 0.0}
+    counts = Counter(authors)
+    top1 = counts.most_common(1)[0][1]
+    return {
+        "total": total,
+        "unique_authors": len(counts),
+        "ratio": round(len(counts) / total, 4),
+        "top1_share": round(top1 / total, 4),
+    }
+
+
+def compute_pmi_bigrams(
+    token_segments: Iterable[list[str]],
+    *,
+    min_count: int = 2,
+    top_n: int = 12,
+) -> list[dict[str, Any]]:
+    """Pointwise Mutual Information (PMI) para destacar bigramas realmente coesos/distintivos."""
+    unigrams: Counter[str] = Counter()
+    bigrams: Counter[tuple[str, str]] = Counter()
+    total_uni = 0
+    total_bi = 0
+    for seg in token_segments:
+        if not seg:
+            continue
+        unigrams.update(seg)
+        total_uni += len(seg)
+        for left, right in zip(seg, seg[1:]):
+            bigrams[(left, right)] += 1
+            total_bi += 1
+    if total_uni == 0 or total_bi == 0:
+        return []
+    scored: list[dict[str, Any]] = []
+    for (left, right), count in bigrams.items():
+        if count < min_count:
+            continue
+        p_xy = count / total_bi
+        p_x = unigrams[left] / total_uni
+        p_y = unigrams[right] / total_uni
+        denom = p_x * p_y
+        if denom <= 0:
+            continue
+        pmi = math.log2(p_xy / denom)
+        scored.append({"term": f"{left} {right}", "count": count, "pmi": round(pmi, 3)})
+    scored.sort(key=lambda item: (item["pmi"], item["count"]), reverse=True)
+    return scored[:top_n]
+
+
+def _average_ranks(values: list[float]) -> list[float]:
+    indexed = sorted(enumerate(values), key=lambda pair: pair[1])
+    ranks = [0.0] * len(values)
+    i = 0
+    while i < len(indexed):
+        j = i
+        while j + 1 < len(indexed) and indexed[j + 1][1] == indexed[i][1]:
+            j += 1
+        avg_rank = (i + j) / 2.0 + 1.0
+        for k in range(i, j + 1):
+            ranks[indexed[k][0]] = avg_rank
+        i = j + 1
+    return ranks
+
+
+def spearman_correlation(xs: list[float], ys: list[float]) -> float | None:
+    """Correlação de Spearman com ranks médios para empates (stdlib pura)."""
+    if len(xs) != len(ys) or len(xs) < 5:
+        return None
+    rx = _average_ranks(xs)
+    ry = _average_ranks(ys)
+    mx = sum(rx) / len(rx)
+    my = sum(ry) / len(ry)
+    num = sum((a - mx) * (b - my) for a, b in zip(rx, ry))
+    den_x = math.sqrt(sum((a - mx) ** 2 for a in rx))
+    den_y = math.sqrt(sum((b - my) ** 2 for b in ry))
+    if den_x == 0 or den_y == 0:
+        return None
+    return round(num / (den_x * den_y), 4)
+
+
+def mann_whitney_effect(group_true: list[float], group_false: list[float]) -> dict[str, Any]:
+    """Teste não-paramétrico Mann-Whitney U + tamanho de efeito rank-biserial."""
+    n1, n2 = len(group_true), len(group_false)
+    if n1 < 2 or n2 < 2:
+        return {"n_true": n1, "n_false": n2, "status": "insufficient_n", "rank_biserial": None, "p_value": None}
+    combined = group_true + group_false
+    ranks = _average_ranks(combined)
+    r1 = sum(ranks[:n1])
+    u1 = r1 - n1 * (n1 + 1) / 2.0
+    total_pairs = n1 * n2
+    rank_biserial = (2.0 * u1 / total_pairs) - 1.0
+
+    p_value: float | None = None
+    if n1 >= 5 and n2 >= 5:
+        mu = total_pairs / 2.0
+        sigma = math.sqrt(total_pairs * (n1 + n2 + 1) / 12.0)
+        if sigma > 0:
+            z = (u1 - mu) / sigma
+            p_value = round(math.erfc(abs(z) / math.sqrt(2.0)), 4)
+
+    med_t = _median(group_true)
+    med_f = _median(group_false)
+    lift = round(math.exp(med_t - med_f), 2) if abs(med_t - med_f) < 20 else None
+    return {
+        "n_true": n1,
+        "n_false": n2,
+        "median_true": round(med_t, 4),
+        "median_false": round(med_f, 4),
+        "median_lift": lift,
+        "rank_biserial": round(rank_biserial, 4),
+        "p_value": p_value,
+        "status": "ok" if p_value is not None else "low_power",
+    }
+
+
+def feature_lift_report(
+    rows: list[dict[str, Any]],
+    *,
+    target_key: str = "log_lift_vs_median",
+) -> dict[str, Any]:
+    """Calcula correlação de Spearman e lifts não-paramétricos sobre o Feature Store."""
+    numeric_cols = (
+        "duration",
+        "scene_cuts",
+        "cuts_per_min",
+        "first_cut_sec",
+        "leading_silence_sec",
+        "wpm",
+        "caption_len",
+        "transcript_len",
+        "hashtag_count",
+        "mention_count",
+        "cta_count",
+        "comment_to_like_ratio",
+        "controversy_score",
+        "sentiment_entropy",
+        "unique_commenter_ratio",
+    )
+    correlations: list[dict[str, Any]] = []
+    for col in numeric_cols:
+        xs: list[float] = []
+        ys: list[float] = []
+        for row in rows:
+            xv = row.get(col)
+            yv = row.get(target_key)
+            if xv is None or yv is None:
+                continue
+            try:
+                xs.append(float(xv))
+                ys.append(float(yv))
+            except (TypeError, ValueError):
+                continue
+        rho = spearman_correlation(xs, ys)
+        correlations.append(
+            {
+                "feature": col,
+                "n": len(xs),
+                "spearman_rho": rho,
+                "status": "ok" if rho is not None else "insufficient_n",
+            }
+        )
+    correlations.sort(key=lambda item: abs(item["spearman_rho"] or 0.0), reverse=True)
+
+    binary_checks = {
+        "first_cut_lt_2s": lambda r: (r.get("first_cut_sec") is not None and float(r["first_cut_sec"]) < 2.0),
+        "no_leading_silence": lambda r: (r.get("leading_silence_sec") is not None and float(r["leading_silence_sec"]) == 0.0),
+        "has_question_hook": lambda r: bool(r.get("has_question_hook")),
+        "has_cta": lambda r: bool(r.get("has_cta")),
+    }
+    lifts: list[dict[str, Any]] = []
+    for name, predicate in binary_checks.items():
+        gt: list[float] = []
+        gf: list[float] = []
+        for row in rows:
+            yv = row.get(target_key)
+            if yv is None:
+                continue
+            if name in {"first_cut_lt_2s", "no_leading_silence"}:
+                key = "first_cut_sec" if name == "first_cut_lt_2s" else "leading_silence_sec"
+                if row.get(key) is None:
+                    continue
+            (gt if predicate(row) else gf).append(float(yv))
+        lifts.append({"rule": name, **mann_whitney_effect(gt, gf)})
+
+    return {
+        "target": target_key,
+        "sample_size": sum(1 for r in rows if r.get(target_key) is not None),
+        "min_n_note": "Correlações exigem n >= 5; p-values de Mann-Whitney exigem >= 5 em cada grupo.",
+        "correlations": correlations,
+        "binary_lifts": lifts,
+    }
+

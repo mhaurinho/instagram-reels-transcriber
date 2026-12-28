@@ -14,7 +14,7 @@ from .output import FORMAT_CHOICES
 from .pipeline import PipelineConfig, collect_targets, run_pipeline
 from .profile import parse_since
 from .sna import export_sna
-from .store import default_db_path
+from .store import default_db_path, export_datasets
 from .transcribe import PROVIDER_CHOICES, TranscriptionError, resolve_provider, setup_help_message
 
 SECONDARY_ACCOUNT_WARNING = (
@@ -117,6 +117,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Pedir um resumo qualitativo opcional via Groq/OpenAI (desligado por padrão).",
     )
     parser.add_argument(
+        "--classify-comments",
+        action="store_true",
+        help="Classificar intenção e ironia dos comentários em lote via LLM (1 chamada por Reel).",
+    )
+    parser.add_argument(
         "--db",
         help="Caminho do banco SQLite de histórico/snapshots (padrão: <output-dir>/reels.db).",
     )
@@ -129,6 +134,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--export-sna",
         action="store_true",
         help="Exportar relatório e grafo SNA (sna_report.md, sna_edges.csv, sna_graph.json) do SQLite.",
+    )
+    parser.add_argument(
+        "--export-dataset",
+        action="store_true",
+        help="Exportar Feature Store tabular (reels_features.csv, comments_dataset.csv, features_report.md).",
     )
     parser.add_argument("--doctor", action="store_true", help="Checar dependências e provedores.")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -180,16 +190,22 @@ def main(argv: list[str] | None = None) -> int:
     db_path = Path(args.db) if args.db else default_db_path(output_dir)
 
     if not targets:
-        if args.export_sna:
+        if args.export_sna or args.export_dataset:
             if not db_path.is_file():
-                sys.stderr.write(f"Banco SQLite não encontrado para --export-sna: {db_path}\n")
+                sys.stderr.write(f"Banco SQLite não encontrado: {db_path}\n")
                 return 2
-            sna_files = export_sna(db_path, output_dir)
-            print(f"SNA: {sna_files['markdown']}")
-            print(f"Arestas CSV: {sna_files['csv']}")
+            if args.export_sna:
+                sna_files = export_sna(db_path, output_dir)
+                print(f"SNA: {sna_files['markdown']}")
+                print(f"Arestas CSV: {sna_files['csv']}")
+            if args.export_dataset:
+                ds_files = export_datasets(db_path, output_dir)
+                print(f"Features CSV: {ds_files['reels_csv']}")
+                print(f"Comentários CSV: {ds_files['comments_csv']}")
+                print(f"Relatório DS: {ds_files['report_md']}")
             return 0
         sys.stderr.write(
-            "Informe uma URL, --file, --profile, --profiles-file, --export-sna ou use --doctor.\n"
+            "Informe uma URL, --file, --profile, --profiles-file, --export-sna, --export-dataset ou use --doctor.\n"
         )
         return 2
 
@@ -240,9 +256,11 @@ def main(argv: list[str] | None = None) -> int:
         fetch_replies=args.fetch_replies,
         max_replies_per_comment=args.max_replies_per_comment,
         analyze_llm=args.analyze_llm,
+        classify_comments=args.classify_comments,
         use_db=not args.no_db,
         db_path=db_path if not args.no_db else None,
         export_sna=args.export_sna,
+        export_dataset=args.export_dataset,
     )
     result = run_pipeline(targets, config)
     ok = sum(1 for item in result.items if item.status == "ok")

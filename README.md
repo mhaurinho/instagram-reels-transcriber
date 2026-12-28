@@ -247,9 +247,11 @@ Verified against `reels_transcriber/cli.py`:
 | `--fetch-replies` | off | Collect comment replies (`reply_to` threads) for SNA |
 | `--max-replies-per-comment` | `5` | Max replies per comment |
 | `--analyze-llm` | off | Optional qualitative Groq/OpenAI summary |
+| `--classify-comments` | off | Batch-classify comment intents + irony via LLM (1 call per Reel) |
 | `--db` | `<output-dir>/reels.db` | SQLite history/snapshot path |
 | `--no-db` | off | Disable automatic SQLite persistence |
 | `--export-sna` | off | Export SNA report and graph from SQLite |
+| `--export-dataset` | off | Export tabular Feature Store CSVs + DS report from SQLite |
 | `--doctor` | — | Check dependencies and providers |
 | `--version` | — | Print the package version |
 
@@ -315,9 +317,13 @@ python3 reels.py --export-sna --output-dir output
 
 # Frames guided by the hook (0.5s) and real scene changes detected by ffmpeg
 python3 reels.py URL --extract-frames --scene-frames
+
+# Batch comment intent + irony classification (1 LLM call/Reel) and tabular DS export
+python3 reels.py URL --fetch-comments --classify-comments --export-dataset --cookies cookies.json
+python3 reels.py --export-dataset --output-dir output
 ```
 
-Each run measures objective pacing via `ffmpeg` (`scene_cuts`, `cuts_per_min`, `first_cut_sec`, `leading_silence_sec`), speech **WPM**, deduplicates near-identical comments (Jaccard), computes a **Wilson 95% CI**, a **controversy index**, and **age-adjusted velocity**, and writes metadata, temporal snapshots (Δlikes/Δcomments velocity), comments, and edges (`mention_in_caption`, `comment_on`, `reply_to`, `mention_in_comment`) to `<output-dir>/reels.db` (disable with `--no-db`). `--export-sna` writes `sna_report.md` (with PageRank, TF-IDF, and MAD outlier score per creator), `sna_edges.csv` (ready for Gephi/`networkx`), and `sna_graph.json`.
+Each run measures objective pacing via `ffmpeg` (`scene_cuts`, `cuts_per_min`, `first_cut_sec`, `leading_silence_sec`), speech **WPM**, deduplicates near-identical comments (Jaccard), computes a **Wilson 95% CI**, **sentiment entropy**, **author diversity**, **controversy index**, **PMI**, and **age-adjusted velocity**, writing the tabular **Feature Store** + temporal snapshots + comments + edges to `<output-dir>/reels.db` (disable with `--no-db`). `--export-sna` writes `sna_report.md` (PageRank, TF-IDF, and MAD outlier score per creator), `sna_edges.csv`, and `sna_graph.json`. `--export-dataset` writes `reels_features.csv`, `comments_dataset.csv`, and `features_report.md` (Spearman and Mann-Whitney U).
 
 `--fetch-comments` is optional. Pulling comments **usually requires `--cookies` from a secondary account**. If Instagram asks for login, blocks the request, or rate-limits, the CLI writes `comments_error` and continues with transcription, frames, and caption + transcript analysis.
 

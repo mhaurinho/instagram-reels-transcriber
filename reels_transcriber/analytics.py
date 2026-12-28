@@ -14,9 +14,12 @@ from .http import HttpError, post_json
 from .models import ReelComment, utc_now_iso
 from .stats import (
     age_adjusted_velocity,
+    compute_pmi_bigrams,
     controversy_index,
     deduplicate_comments,
+    sentiment_entropy,
     speech_wpm,
+    unique_commenter_ratio,
     wilson_interval,
 )
 
@@ -193,6 +196,17 @@ MAX_VISION_FRAMES = 4
 VISION_FRAME_SUFFIXES = {".jpg", ".jpeg"}
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 MAX_LLM_COMMENTS = 24
+INTENT_LABELS = (
+    "praise",
+    "question",
+    "objection",
+    "support_complaint",
+    "cta_request",
+    "tag_friend",
+    "spam",
+    "neutral",
+)
+MAX_CLASSIFY_COMMENTS = 50
 
 
 def analyze_creative(
@@ -201,7 +215,9 @@ def analyze_creative(
     transcript: str | None,
     comments: Iterable[ReelComment] | None = None,
     analyze_llm: bool = False,
+    classify_comments: bool = False,
     llm_fn=None,
+    classify_fn=None,
     frames: Iterable[str | Path] | None = None,
     duration: float | None = None,
     likes: int | None = None,
@@ -222,6 +238,12 @@ def analyze_creative(
     all_mining = (
         mine_segments(content_parts + comment_texts) if comment_texts else content_mining
     )
+    all_segments = [
+        seg
+        for text in (content_parts + comment_texts)
+        for seg in _tokenize_segments(text)
+    ]
+    pmi_bigrams = compute_pmi_bigrams(all_segments, min_count=2, top_n=10)
     questions = extract_audience_questions(unique_comments)
     content_sentiment = score_sentiment(content_text)
     comment_items = [
@@ -244,6 +266,7 @@ def analyze_creative(
 
     sample_n = int(sentiment_summary.get("sample_size") or 0)
     pos_count = int((sentiment_summary.get("positive") or {}).get("count") or 0)
+    neu_count = int((sentiment_summary.get("neutral") or {}).get("count") or 0)
     neg_count = int((sentiment_summary.get("negative") or {}).get("count") or 0)
     neg_pct = float((sentiment_summary.get("negative") or {}).get("percent") or 0.0)
     reply_count = sum(1 for comment in unique_comments if comment.is_reply)
@@ -251,6 +274,7 @@ def analyze_creative(
     effective_comment_count = comment_count if comment_count is not None else (
         len(comment_list) if comment_list else None
     )
+    hook_text = " ".join(part.splitlines()[0] for part in content_parts if part.strip()).strip()
     wpm = speech_wpm(transcript, duration)
     media_info = dict(media_metrics or {})
     if wpm is not None:
@@ -259,6 +283,9 @@ def analyze_creative(
         "duplicate_comments_filtered": duplicate_comments_filtered,
         "positive_wilson_95": wilson_interval(pos_count, sample_n),
         "negative_wilson_95": wilson_interval(neg_count, sample_n),
+        "sentiment_entropy": sentiment_entropy(pos_count, neu_count, neg_count),
+        "unique_commenters": unique_commenter_ratio(comment_list),
+        "has_question_hook": _looks_like_question(hook_text),
         "controversy": controversy_index(
             comment_count=effective_comment_count,
             likes=likes,
@@ -277,6 +304,7 @@ def analyze_creative(
     payload: dict[str, Any] = {
         "keywords": all_mining["keywords"],
         "bigrams": all_mining["bigrams"],
+        "pmi_bigrams": pmi_bigrams,
         "hashtags": all_mining["hashtags"],
         "mentions": all_mentions,
         "content_mentions": content_mentions,
@@ -291,9 +319,27 @@ def analyze_creative(
         "sentiment": sentiment_summary,
         "media": media_info,
         "stats": stats_payload,
+        "comment_intents": None,
+        "intent_error": None,
         "llm": None,
         "llm_error": None,
     }
+
+    if classify_comments and comment_list:
+        classifier = classify_fn or classify_comments_with_llm
+        try:
+            intent_result = classifier(
+                caption=caption or "",
+                comments=comment_list[:MAX_CLASSIFY_COMMENTS],
+            )
+            payload["comment_intents"] = intent_result
+            for item in intent_result.get("items") or []:
+                idx = item.get("index")
+                if isinstance(idx, int) and 0 <= idx < len(comment_list):
+                    comment_list[idx].intent = item.get("intent")
+                    comment_list[idx].is_ironic = bool(item.get("is_ironic", False))
+        except Exception as exc:
+            payload["intent_error"] = str(exc)
 
     if analyze_llm:
         runner = llm_fn or summarize_with_llm
@@ -846,3 +892,112 @@ def _as_str_list(value: Any) -> list[str]:
     if not isinstance(value, list):
         return []
     return [str(item).strip() for item in value if str(item).strip()]
+
+
+def classify_comments_with_llm(
+    *,
+    caption: str,
+    comments: list[ReelComment],
+) -> dict[str, Any]:
+    """Classifica intenção e ironia dos comentários em lote (1 chamada LLM por Reel)."""
+    batch = list(comments[:MAX_CLASSIFY_COMMENTS])
+    if not batch:
+        return {
+            "sample_size": 0,
+            "intent_counts": {},
+            "intent_percents": {},
+            "irony_count": 0,
+            "items": [],
+        }
+    provider, api_key, url, model = _resolve_llm_provider(has_images=False)
+    lines = [
+        f"[{idx}] {comment.text.replace(chr(10), ' ')[:220]}"
+        for idx, comment in enumerate(batch)
+    ]
+    allowed = ", ".join(INTENT_LABELS)
+    system_content = (
+        "Classifique cada comentário de Instagram em exatamente uma intenção entre: "
+        f"{allowed}. Indique também se há ironia/sarcasmo (`ironic`: true/false). "
+        'Responda apenas JSON válido no formato {"items":[{"i":0,"intent":"praise","ironic":false}]}.'
+    )
+    user_content = (
+        f"Caption do Reel:\n{(caption or '')[:400]}\n\n"
+        f"Comentários:\n{chr(10).join(lines)}"
+    )
+    payload = _build_chat_payload(
+        provider=provider,
+        model=model,
+        system_content=system_content,
+        user_content=user_content,
+    )
+    try:
+        response = post_json(
+            url,
+            payload,
+            headers={"Authorization": f"Bearer {api_key}"},
+            timeout=60,
+        )
+    except HttpError as exc:
+        raise RuntimeError(str(exc)) from exc
+
+    raw_content = (
+        ((response.get("choices") or [{}])[0].get("message") or {}).get("content")
+        or ""
+    )
+    parsed = _parse_intent_json(raw_content, max_index=len(batch))
+    counts: Counter[str] = Counter()
+    irony_count = 0
+    for item in parsed:
+        counts[item["intent"]] += 1
+        if item["is_ironic"]:
+            irony_count += 1
+    total = len(parsed) or len(batch)
+    return {
+        "provider": provider,
+        "model": model,
+        "sample_size": len(batch),
+        "intent_counts": dict(counts.most_common()),
+        "intent_percents": {
+            key: round((val / total) * 100.0, 1) for key, val in counts.most_common()
+        },
+        "irony_count": irony_count,
+        "items": parsed,
+    }
+
+
+def _parse_intent_json(content: str, *, max_index: int) -> list[dict[str, Any]]:
+    text = (content or "").strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?", "", text).strip()
+        text = re.sub(r"```$", "", text).strip()
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError("A API devolveu classificação de intenções em JSON inválido.") from exc
+    raw_items = parsed.get("items") if isinstance(parsed, dict) else parsed
+    if not isinstance(raw_items, list):
+        raise RuntimeError("A API devolveu classificação de intenções em formato inesperado.")
+    cleaned: list[dict[str, Any]] = []
+    seen: set[int] = set()
+    for row in raw_items:
+        if not isinstance(row, dict):
+            continue
+        idx = row.get("i", row.get("index"))
+        try:
+            idx_int = int(idx)
+        except (TypeError, ValueError):
+            continue
+        if idx_int < 0 or idx_int >= max_index or idx_int in seen:
+            continue
+        seen.add(idx_int)
+        intent = str(row.get("intent") or "neutral").strip().lower()
+        if intent not in INTENT_LABELS:
+            intent = "neutral"
+        cleaned.append(
+            {
+                "index": idx_int,
+                "intent": intent,
+                "is_ironic": bool(row.get("ironic", row.get("is_ironic", False))),
+            }
+        )
+    return cleaned
