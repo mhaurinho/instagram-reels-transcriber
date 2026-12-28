@@ -16,6 +16,39 @@ from .stats import compute_pmi_bigrams, feature_lift_report, robust_outlier_scor
 
 DEFAULT_DB_NAME = "reels.db"
 
+LATEST_COMMENTS_SQL = """
+SELECT c.*, r.author AS reel_author
+FROM comments c
+LEFT JOIN reels r ON r.shortcode = c.shortcode
+INNER JOIN (
+    SELECT shortcode, MAX(captured_at) AS max_ts
+    FROM comments
+    GROUP BY shortcode
+) latest ON c.shortcode = latest.shortcode AND c.captured_at = latest.max_ts
+ORDER BY c.shortcode, c.id
+"""
+
+LATEST_EDGES_SQL = """
+SELECT e.id, e.shortcode, e.captured_at, e.source, e.target, e.kind, e.weight, e.context
+FROM edges e
+WHERE (
+    e.kind = 'mention_in_caption'
+    AND e.captured_at = (
+        SELECT MAX(e2.captured_at)
+        FROM edges e2
+        WHERE e2.shortcode = e.shortcode AND e2.kind = 'mention_in_caption'
+    )
+) OR (
+    e.kind != 'mention_in_caption'
+    AND e.captured_at = (
+        SELECT MAX(c.captured_at)
+        FROM comments c
+        WHERE c.shortcode = e.shortcode
+    )
+)
+ORDER BY e.id ASC
+"""
+
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS reels (
     shortcode TEXT PRIMARY KEY,
@@ -368,17 +401,7 @@ def export_datasets(db_path: str | Path, output_dir: str | Path) -> dict[str, st
     out.mkdir(parents=True, exist_ok=True)
     with connect_db(db_path) as conn:
         reel_rows = [dict(row) for row in conn.execute("SELECT * FROM reels ORDER BY author, shortcode")]
-        comment_rows = [
-            dict(row)
-            for row in conn.execute(
-                """
-                SELECT c.*, r.author AS reel_author
-                FROM comments c
-                LEFT JOIN reels r ON r.shortcode = c.shortcode
-                ORDER BY c.shortcode, c.id
-                """
-            )
-        ]
+        comment_rows = [dict(row) for row in conn.execute(LATEST_COMMENTS_SQL)]
 
     outlier_map = {
         row["shortcode"]: row

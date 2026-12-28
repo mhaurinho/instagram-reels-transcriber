@@ -165,7 +165,9 @@ def test_sqlite_snapshots_velocity_and_sna_export(tmp_path: Path):
     report = compute_sna_report(db_path)
     assert report["summary"]["reels_count"] == 2
     assert report["summary"]["snapshots_count"] == 3
-    assert report["top_mentioned_accounts"][0] == {"handle": "partner_x", "mentions": 3}
+    # Deduplicated: latest mention_in_caption (r1_t2) + latest comments (r1_t1, since r1_t2 had none)
+    assert report["summary"]["comments_count"] == 3
+    assert report["top_mentioned_accounts"][0] == {"handle": "partner_x", "mentions": 2}
     assert report["reply_pairs"][0] == {"source": "replier", "target": "superfan", "weight": 1}
     assert report["cross_creator_audience"][0]["handle"] == "superfan"
     assert report["cross_creator_audience"][0]["distinct_creators"] == 2
@@ -179,6 +181,7 @@ def test_sqlite_snapshots_velocity_and_sna_export(tmp_path: Path):
     csv_text = Path(files["csv"]).read_text(encoding="utf-8")
     assert "reply_to" in csv_text
     assert "mention_in_caption" in csv_text
+    assert csv_text.count("mention_in_caption") == 1
     md_text = Path(files["markdown"]).read_text(encoding="utf-8")
     assert "@superfan" in md_text
     assert "30.0 likes/h" in md_text
