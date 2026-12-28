@@ -147,6 +147,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Exportar dashboard HTML interativo autossuficiente (dashboard.html) sobre o SQLite.",
     )
     parser.add_argument(
+        "--subtitles",
+        action="store_true",
+        help="Exportar legendas .srt/.vtt com timestamps (Groq, faster-whisper local ou OpenAI whisper-1).",
+    )
+    parser.add_argument(
         "--workers",
         type=int,
         default=1,
@@ -280,6 +285,7 @@ def main(argv: list[str] | None = None) -> int:
         export_sna=args.export_sna,
         export_dataset=args.export_dataset,
         export_dashboard=args.export_dashboard,
+        subtitles=args.subtitles,
         workers=args.workers,
     )
     result = run_pipeline(targets, config)

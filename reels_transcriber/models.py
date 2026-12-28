@@ -36,11 +36,26 @@ class ReelMetadata:
 
 
 @dataclass
+class TranscriptSegment:
+    start: float
+    end: float
+    text: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "start": round(float(self.start), 3),
+            "end": round(float(self.end), 3),
+            "text": self.text,
+        }
+
+
+@dataclass
 class TranscriptResult:
     text: str
     provider: str
     model: str
     language: str | None = None
+    segments: list[TranscriptSegment] = field(default_factory=list)
 
 
 @dataclass
@@ -71,6 +86,7 @@ class ReelRecord:
     comments: list[ReelComment] = field(default_factory=list)
     comments_error: str | None = None
     analytics: dict[str, Any] = field(default_factory=dict)
+    segments: list[TranscriptSegment] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         data = self.metadata.to_dict()
@@ -87,6 +103,7 @@ class ReelRecord:
                 "comments": [comment.to_dict() for comment in self.comments],
                 "comments_error": self.comments_error,
                 "analytics": dict(self.analytics),
+                "segments": [seg.to_dict() for seg in self.segments],
             }
         )
         return data

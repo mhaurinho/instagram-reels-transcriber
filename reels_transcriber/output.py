@@ -243,6 +243,9 @@ def render_analytics_markdown(record: ReelRecord, *, heading: str = "##") -> lis
         pacing_bits.append(f"silêncio inicial {media['leading_silence_sec']}s")
     if pacing_bits:
         lines.append("- Ritmo medido: " + " | ".join(pacing_bits))
+    spoken_hook = stats.get("spoken_at_first_cut") or analytics.get("spoken_at_first_cut")
+    if isinstance(spoken_hook, dict) and spoken_hook.get("text"):
+        lines.append(f"- Gancho falado até {spoken_hook['cutoff_sec']}s ({spoken_hook['anchor']}): \"{spoken_hook['text']}\"")
     controversy = stats.get("controversy") or {}
     if controversy:
         risk_bits = []
