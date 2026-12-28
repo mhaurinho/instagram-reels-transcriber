@@ -11,7 +11,7 @@ from typing import Any
 from .models import utc_now_iso
 from .sna import compute_sna_report
 from .stats import robust_outlier_scores
-from .store import connect_db
+from .store import LATEST_COMMENTS_SQL, LATEST_EDGES_SQL, connect_db
 
 DEFAULT_DASHBOARD_NAME = "dashboard.html"
 MAX_GRAPH_NODES = 80
@@ -21,36 +21,15 @@ def build_dashboard_data(db_path: str | Path) -> dict[str, Any]:
     sna = compute_sna_report(db_path, top_n=25)
     with connect_db(db_path) as conn:
         reel_rows = [dict(row) for row in conn.execute("SELECT * FROM reels ORDER BY latest_likes DESC, shortcode ASC")]
-        comment_rows = [
+        comment_rows = sorted(
+            (dict(row) for row in conn.execute(LATEST_COMMENTS_SQL)),
+            key=lambda c: (-(c.get("likes") or 0), c.get("id") or 0),
+        )
+        edge_rows = [dict(row) for row in conn.execute(LATEST_EDGES_SQL)]
+        snapshot_rows = [
             dict(row)
             for row in conn.execute(
-                """
-                SELECT c.shortcode, c.author, c.parent_author, c.is_reply, c.likes,
-                       c.sentiment_label, c.sentiment_score, c.intent, c.is_ironic, c.text,
-                       c.captured_at
-                FROM comments c
-                INNER JOIN (
-                    SELECT shortcode, MAX(captured_at) AS max_ts
-                    FROM comments
-                    GROUP BY shortcode
-                ) latest ON c.shortcode = latest.shortcode AND c.captured_at = latest.max_ts
-                ORDER BY c.likes DESC, c.id ASC
-                """
-            )
-        ]
-        edge_rows = [
-            dict(row)
-            for row in conn.execute(
-                """
-                SELECT e.source, e.target, e.kind, e.weight
-                FROM edges e
-                INNER JOIN (
-                    SELECT shortcode, MAX(captured_at) AS max_ts
-                    FROM edges
-                    GROUP BY shortcode
-                ) latest ON e.shortcode = latest.shortcode AND e.captured_at = latest.max_ts
-                ORDER BY e.id ASC
-                """
+                "SELECT shortcode, captured_at, likes, comment_count FROM snapshots ORDER BY shortcode, captured_at ASC, id ASC"
             )
         ]
 
@@ -173,6 +152,24 @@ def build_dashboard_data(db_path: str | Path) -> dict[str, Any]:
     ]
     unique_graph_nodes = set(degree.keys()) | creators
 
+    author_by_sc = {str(r["shortcode"]): str(r.get("author") or "unknown") for r in reel_rows}
+    snaps_by_sc: dict[str, list[dict[str, Any]]] = {}
+    for row in snapshot_rows:
+        if row.get("likes") is None:
+            continue
+        snaps_by_sc.setdefault(str(row["shortcode"]), []).append(
+            {
+                "captured_at": str(row.get("captured_at") or ""),
+                "likes": int(row["likes"]),
+                "comment_count": int(row["comment_count"]) if row.get("comment_count") is not None else None,
+            }
+        )
+    snapshots_series = [
+        {"shortcode": sc, "author": author_by_sc.get(sc, "unknown"), "points": pts}
+        for sc, pts in snaps_by_sc.items()
+        if len(pts) >= 2
+    ][:8]
+
     return {
         "generated_at": utc_now_iso(),
         "summary": {
@@ -194,6 +191,7 @@ def build_dashboard_data(db_path: str | Path) -> dict[str, Any]:
         },
         "pagerank_top": sna.get("pagerank_top", [])[:12],
         "cross_creator_audience": sna.get("cross_creator_audience", [])[:12],
+        "snapshots_series": snapshots_series,
     }
 
 
@@ -336,6 +334,22 @@ def render_dashboard_html(data: dict[str, Any]) -> str:
     <div class="sub" style="margin-top:8px;">
       Colors: <span style="color:#a78bfa">● Creator</span> · <span style="color:#22d3ee">● Mentioned hub</span> · <span style="color:#8b9ab5">● Commenter</span> · Drag nodes to inspect threads.
     </div>
+  </section>
+
+  <div class="grid-2">
+    <section class="card">
+      <h2>Top PageRank Nodes <span class="sub">network centrality</span></h2>
+      <div id="pagerank-bars"></div>
+    </section>
+    <section class="card">
+      <h2>Cross-Creator Audience <span class="sub">shared commenters</span></h2>
+      <div id="cross-list"></div>
+    </section>
+  </div>
+
+  <section class="card">
+    <h2>Snapshot Growth Curve <span class="sub">likes across repeated runs</span></h2>
+    <div id="snapshots-wrap"></div>
   </section>
 
   <section class="card">
@@ -614,6 +628,58 @@ canvas.addEventListener("mousemove", (ev) => {{
 }});
 stepSim(140);
 drawGraph();
+
+// Top PageRank & Cross-Creator Audience
+const prList = DATA.pagerank_top || [];
+const prMax = Math.max(0.0001, ...prList.map(x => Number(x.score) || 0));
+document.getElementById("pagerank-bars").innerHTML = prList.length
+  ? prList.slice(0, 8).map(item => {{
+      const pct = ((Number(item.score) || 0) / prMax * 100).toFixed(1);
+      return `<div class="bar-row"><span>@${{esc(item.handle)}}</span><div class="bar-track"><div class="bar-fill" style="width:${{pct}}%;background:#7c5cff"></div></div><span style="text-align:right;color:var(--muted)">${{Number(item.score).toFixed(3)}}</span></div>`;
+    }}).join("")
+  : `<div class="sub">No PageRank centrality data yet.</div>`;
+
+const crossList = DATA.cross_creator_audience || [];
+document.getElementById("cross-list").innerHTML = crossList.length
+  ? crossList.slice(0, 8).map(item =>
+      `<div class="comment-item"><strong>@${{esc(item.handle)}}</strong> · <span style="color:var(--cyan)">${{item.distinct_creators}} creators</span> (${{(item.creators || []).map(c => "@" + esc(c)).join(", ")}}) · ${{item.comments}} comments</div>`
+    ).join("")
+  : `<div class="sub">No commenters shared across 2+ creators yet.</div>`;
+
+// Temporal Snapshot Growth Curve SVG
+const snapSeries = DATA.snapshots_series || [];
+const snapWrap = document.getElementById("snapshots-wrap");
+if (!snapSeries.length) {{
+  snapWrap.innerHTML = `<div class="sub">No multi-snapshot Reels yet. Re-run a Reel later with <code>--force</code> to plot likes growth over time.</div>`;
+}} else {{
+  const W2 = 960, H2 = 220, pL = 56, pR = 160, pT = 18, pB = 34;
+  const palette = ["#7c5cff", "#22d3ee", "#34d399", "#fbbf24", "#f87171", "#a78bfa", "#60a5fa", "#fb7185"];
+  const allPts = snapSeries.flatMap(sr => sr.points);
+  const allTimes = allPts.map(pt => Date.parse(pt.captured_at) || 0);
+  const minT = Math.min(...allTimes), maxT = Math.max(...allTimes);
+  const spanT = Math.max(1, maxT - minT);
+  const maxLikes = Math.max(1, ...allPts.map(pt => pt.likes));
+  let sSvg = `<svg viewBox="0 0 ${{W2}} ${{H2}}" style="width:100%;height:auto;">
+    <line x1="${{pL}}" y1="${{H2-pB}}" x2="${{W2-pR}}" y2="${{H2-pB}}" stroke="#253047"/>
+    <line x1="${{pL}}" y1="${{pT}}" x2="${{pL}}" y2="${{H2-pB}}" stroke="#253047"/>
+    <text x="${{pL-8}}" y="${{pT+6}}" fill="#8b9ab5" font-size="10" text-anchor="end">${{maxLikes.toLocaleString()}}</text>
+    <text x="${{pL-8}}" y="${{H2-pB}}" fill="#8b9ab5" font-size="10" text-anchor="end">0</text>`;
+  snapSeries.forEach((sr, idx) => {{
+    const col = palette[idx % palette.length];
+    const coords = sr.points.map(pt => {{
+      const t = Date.parse(pt.captured_at) || minT;
+      const x = pL + ((t - minT) / spanT) * (W2 - pL - pR - 12);
+      const y = (H2 - pB) - (pt.likes / maxLikes) * (H2 - pT - pB);
+      return [x, y, pt.likes];
+    }});
+    sSvg += `<polyline fill="none" stroke="${{col}}" stroke-width="2.2" points="${{coords.map(c => c[0].toFixed(1)+','+c[1].toFixed(1)).join(' ')}}"/>`;
+    coords.forEach(c => {{ sSvg += `<circle cx="${{c[0].toFixed(1)}}" cy="${{c[1].toFixed(1)}}" r="3.5" fill="${{col}}"/>`; }});
+    const ly = pT + 14 + idx * 18;
+    sSvg += `<circle cx="${{W2-pR+16}}" cy="${{ly-4}}" r="4" fill="${{col}}"/><text x="${{W2-pR+26}}" y="${{ly}}" fill="#cdd6e8" font-size="11">@${{esc(sr.author)}} · ${{esc(sr.shortcode)}}</text>`;
+  }});
+  sSvg += `</svg>`;
+  snapWrap.innerHTML = sSvg;
+}}
 </script>
 </body>
 </html>

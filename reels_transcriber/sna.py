@@ -13,7 +13,7 @@ from typing import Any
 from .analytics import tokenize
 from .models import utc_now_iso
 from .stats import compute_pagerank, compute_tfidf_terms, robust_outlier_scores
-from .store import connect_db
+from .store import LATEST_COMMENTS_SQL, LATEST_EDGES_SQL, connect_db
 
 
 def _parse_iso(stamp: str | None) -> datetime | None:
@@ -39,12 +39,10 @@ def compute_sna_report(db_path: str | Path, *, top_n: int = 15) -> dict[str, Any
                 "FROM snapshots ORDER BY shortcode, captured_at ASC, id ASC"
             )
         )
-        comments_count = conn.execute("SELECT COUNT(*) FROM comments").fetchone()[0]
-        edges_rows = list(
-            conn.execute(
-                "SELECT shortcode, captured_at, source, target, kind, weight FROM edges ORDER BY id ASC"
-            )
-        )
+        comments_count = conn.execute(
+            f"SELECT COUNT(*) FROM ({LATEST_COMMENTS_SQL})"
+        ).fetchone()[0]
+        edges_rows = list(conn.execute(LATEST_EDGES_SQL))
 
     reel_author_map = {row["shortcode"]: row["author"] for row in reels_rows}
     nodes: set[str] = {str(row["author"]) for row in reels_rows if row["author"]}
@@ -310,9 +308,7 @@ def export_sna(db_path: str | Path, output_dir: str | Path, *, top_n: int = 15) 
     md_path.write_text(render_sna_markdown(report), encoding="utf-8")
 
     with connect_db(db_path) as conn:
-        rows = conn.execute(
-            "SELECT source, target, kind, weight, shortcode, captured_at FROM edges ORDER BY id ASC"
-        )
+        rows = list(conn.execute(LATEST_EDGES_SQL))
         with csv_path.open("w", encoding="utf-8", newline="") as fh:
             writer = csv.writer(fh)
             writer.writerow(["source", "target", "kind", "weight", "shortcode", "captured_at"])

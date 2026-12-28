@@ -220,3 +220,28 @@ def test_sqlite_migration_and_export_datasets(tmp_path: Path):
     assert "## Correlações de Spearman" in md_text
     assert "## Intenções de comentários (LLM)" in md_text
     assert "support_complaint" in md_text
+
+    # Re-collecting R1 later with 1 new comment must NOT double-count R1's old comments in CSV/report.
+    r1_v2 = ReelRecord(
+        metadata=ReelMetadata(
+            shortcode="R1",
+            url="https://www.instagram.com/reel/R1/",
+            author="criador_x",
+            caption="Teste #financas",
+            likes=180,
+            comments=25,
+            duration=10.0,
+        ),
+        transcript="fala rapida aqui",
+        provider="openai",
+        model="gpt-transcribe",
+        transcribed_at="2026-12-28T23:59:59Z",
+        comments=[ReelComment(text="Atualizado!", author="u3", likes=2, intent="praise", is_ironic=False)],
+        analytics={"sentiment": {"overall_label": "positive", "average_score": 1.0}},
+    )
+    save_record_to_db(db_path, r1_v2)
+    exported2 = export_datasets(db_path, tmp_path)
+    with Path(exported2["comments_csv"]).open(encoding="utf-8") as fh:
+        crows2 = list(csv.DictReader(fh))
+    assert len(crows2) == 3  # 1 latest from R1 + 2 from R2
+    assert {c["text"] for c in crows2 if c["shortcode"] == "R1"} == {"Atualizado!"}

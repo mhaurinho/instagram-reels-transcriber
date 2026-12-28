@@ -90,6 +90,9 @@ def test_build_dashboard_data_dedup_snapshots_and_escapes_script(tmp_path: Path)
     assert data["summary"]["edges_count"] == 5  # latest R1 (mention + comment_on + reply_to) + R2 (mention + comment_on)
     assert data["summary"]["irony_count"] == 1
     assert data["intent_totals"] == {"praise": 2, "question": 1}
+    assert len(data["snapshots_series"]) == 1
+    assert data["snapshots_series"][0]["shortcode"] == "R1"
+    assert [p["likes"] for p in data["snapshots_series"][0]["points"]] == [100, 250]
 
     out_path = Path(export_dashboard(db_path, tmp_path / "dash"))
     html_text = out_path.read_text(encoding="utf-8")
@@ -97,6 +100,9 @@ def test_build_dashboard_data_dedup_snapshots_and_escapes_script(tmp_path: Path)
     assert "\\u003c/script\\u003e\\u003c!-- xss --\\u003e" in html_text
     assert "https://cdn." not in html_text
     assert "googleapis" not in html_text
+    assert "Top PageRank Nodes" in html_text
+    assert "Cross-Creator Audience" in html_text
+    assert "Snapshot Growth Curve" in html_text
 
     match = re.search(r'<script id="dashboard-data" type="application/json">(.*?)</script>', html_text, re.S)
     assert match is not None
