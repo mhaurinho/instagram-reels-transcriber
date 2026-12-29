@@ -47,7 +47,7 @@ def resolve_cookies_path(explicit: str | None = None) -> Path | None:
 
 def load_cookies(path: str | Path) -> list[Cookie]:
     file_path = Path(path)
-    raw = file_path.read_text(encoding="utf-8")
+    raw = file_path.read_text(encoding="utf-8-sig")
     stripped = raw.lstrip()
     if file_path.suffix.lower() == ".json" or stripped.startswith(("[", "{")):
         return parse_cookie_editor_json(raw)

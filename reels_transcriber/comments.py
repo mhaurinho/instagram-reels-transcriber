@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 from .analytics import extract_mentions
 from .cookies import Cookie
@@ -23,6 +23,7 @@ def fetch_reel_comments(
     loader: Any | None = None,
     fetch_replies: bool = False,
     max_replies_per_comment: int = 5,
+    on_warning: Callable[[str], None] | None = None,
 ) -> list[ReelComment]:
     if max_comments <= 0:
         return []
@@ -55,6 +56,7 @@ def fetch_reel_comments(
         post = instaloader.Post.from_shortcode(loader.context, shortcode)
         collected: list[ReelComment] = []
         top_count = 0
+        reply_errors = 0
         for raw in post.get_comments():
             comment = comment_from_instaloader(raw)
             if not comment.text:
@@ -78,10 +80,14 @@ def fetch_reel_comments(
                         if replies_count >= max_replies_per_comment:
                             break
                 except Exception:
-                    # Respostas são opcionais; falha em uma thread não derruba o Reel.
-                    pass
+                    # Respostas são opcionais; contabiliza para avisar sem derrubar o Reel.
+                    reply_errors += 1
             if top_count >= max_comments:
                 break
+        if reply_errors and on_warning is not None:
+            on_warning(
+                f"Aviso em {shortcode}: {reply_errors} thread(s) de resposta não coletadas (rate-limit/erro)."
+            )
         return collected
     except CommentsError:
         raise

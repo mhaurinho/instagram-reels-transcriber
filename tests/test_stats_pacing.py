@@ -102,7 +102,7 @@ def test_scene_cuts_silence_and_smart_timestamps(monkeypatch, tmp_path: Path):
     media = tmp_path / "video.mp4"
     media.write_bytes(b"fake")
 
-    def fake_run(command, check=False, capture_output=True, text=True):
+    def fake_run(command, check=False, capture_output=True, text=True, timeout=None):
         joined = " ".join(command)
         stderr = ""
         if "showinfo" in joined:

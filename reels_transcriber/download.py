@@ -97,9 +97,12 @@ def extract_mp3(source: Path, destination: Path) -> None:
             check=False,
             capture_output=True,
             text=True,
+            timeout=120,
         )
     except FileNotFoundError as exc:
         raise DownloadError("ffmpeg não encontrado.") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise DownloadError("ffmpeg excedeu o tempo limite (120s) ao extrair áudio.") from exc
     if completed.returncode != 0 or not destination.is_file():
         detail = (completed.stderr or completed.stdout or "").strip().splitlines()
         tail = detail[-1] if detail else "erro desconhecido"
@@ -212,7 +215,7 @@ def _extract_info_cli(
     if not binary:
         raise DownloadError("yt-dlp não encontrado. Instale com: pip install -U yt-dlp")
 
-    command = [binary, "--no-progress", "--no-warnings", "-J"]
+    command = [binary, "--no-progress", "--no-warnings", "--no-playlist", "-J"]
     if cookies_file:
         command.extend(["--cookies", str(cookies_file)])
     if download:
@@ -221,7 +224,16 @@ def _extract_info_cli(
         command.append("--skip-download")
     command.append(url)
 
-    completed = subprocess.run(command, check=False, capture_output=True, text=True)
+    try:
+        completed = subprocess.run(
+            command,
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise DownloadError(f"yt-dlp excedeu o tempo limite (120s) em {url}.") from exc
     if completed.returncode != 0:
         raise DownloadError(_friendly_download_error(url, completed.stderr or completed.stdout))
     try:

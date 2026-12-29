@@ -77,11 +77,14 @@ def probe_duration(media_path: str | Path) -> float | None:
     """Lê a duração do arquivo com ffprobe (o Instagram nem sempre informa)."""
     if shutil.which("ffprobe") is None:
         return None
-    completed = subprocess.run(
-        ["ffprobe", "-v", "error", "-show_entries", "format=duration",
-         "-of", "default=noprint_wrappers=1:nokey=1", str(media_path)],
-        check=False, capture_output=True, text=True,
-    )
+    try:
+        completed = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+             "-of", "default=noprint_wrappers=1:nokey=1", str(media_path)],
+            check=False, capture_output=True, text=True, timeout=30,
+        )
+    except subprocess.TimeoutExpired:
+        return None
     try:
         value = float((completed.stdout or "").strip())
     except ValueError:
@@ -113,7 +116,10 @@ def detect_scene_cuts(
         "null",
         "-",
     ]
-    completed = subprocess.run(command, check=False, capture_output=True, text=True)
+    try:
+        completed = subprocess.run(command, check=False, capture_output=True, text=True, timeout=120)
+    except subprocess.TimeoutExpired:
+        return None
     if completed.returncode != 0:
         return None
     raw_stamps = [round(float(match), 2) for match in PTS_TIME_RE.findall(completed.stderr or "")]
@@ -143,6 +149,7 @@ def detect_leading_silence(
     *,
     noise_db: str = "-30dB",
     min_duration: float = 0.3,
+    duration: float | None = None,
 ) -> float | None:
     """Mede silêncio inicial em segundos via ffmpeg `silencedetect`."""
     source = Path(media_path)
@@ -160,7 +167,10 @@ def detect_leading_silence(
         "null",
         "-",
     ]
-    completed = subprocess.run(command, check=False, capture_output=True, text=True)
+    try:
+        completed = subprocess.run(command, check=False, capture_output=True, text=True, timeout=120)
+    except subprocess.TimeoutExpired:
+        return None
     if completed.returncode != 0:
         return None
     stderr = completed.stderr or ""
@@ -169,6 +179,8 @@ def detect_leading_silence(
         return 0.0
     end_match = SILENCE_END_RE.search(stderr, start_match.end())
     if not end_match:
+        if duration is not None and duration > 0:
+            return round(float(duration), 2)
         return None
     return round(max(0.0, float(end_match.group(1)) - float(start_match.group(1))), 2)
 
@@ -184,7 +196,7 @@ def analyze_media_pacing(
     scenes = detect_scene_cuts(media_path, threshold=scene_threshold, duration=duration)
     if scenes is not None:
         metrics.update(scenes)
-    leading_silence = detect_leading_silence(media_path)
+    leading_silence = detect_leading_silence(media_path, duration=duration)
     if leading_silence is not None:
         metrics["leading_silence_sec"] = leading_silence
     return metrics
@@ -234,7 +246,10 @@ def extract_frames(
             "3",
             str(frame_path),
         ]
-        completed = subprocess.run(command, check=False, capture_output=True, text=True)
+        try:
+            completed = subprocess.run(command, check=False, capture_output=True, text=True, timeout=60)
+        except subprocess.TimeoutExpired as exc:
+            raise FrameExtractionError(f"ffmpeg excedeu o tempo limite (60s) ao extrair frame em {stamp:.3f}s.") from exc
         if completed.returncode != 0 or not frame_path.is_file():
             detail = (completed.stderr or completed.stdout or "").strip().splitlines()
             tail = detail[-1] if detail else "erro desconhecido"

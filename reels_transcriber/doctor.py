@@ -7,9 +7,16 @@ import shutil
 import sys
 from dataclasses import dataclass
 
+from .analytics import DEFAULT_GROQ_CHAT_MODEL, DEFAULT_OPENAI_CHAT_MODEL
+from .cookies import CookieError, resolve_cookies_path
 from .download import ffmpeg_available, yt_dlp_available
 from .profile import instaloader_available
-from .transcribe import faster_whisper_available
+from .transcribe import (
+    DEFAULT_GROQ_MODEL,
+    DEFAULT_LOCAL_MODEL,
+    DEFAULT_OPENAI_MODEL,
+    faster_whisper_available,
+)
 
 
 @dataclass
@@ -60,6 +67,23 @@ def collect_checks() -> list[CheckResult]:
     groq = bool(os.environ.get("GROQ_API_KEY"))
     openai = bool(os.environ.get("OPENAI_API_KEY"))
     local = faster_whisper_available()
+    ffprobe_path = shutil.which("ffprobe")
+    cookies_detail = "não detectado (opcional para Reels avulsos)"
+    cookies_ok = False
+    try:
+        resolved_cookies = resolve_cookies_path(None)
+        if resolved_cookies is not None:
+            cookies_ok = True
+            cookies_detail = f"detectado: {resolved_cookies.name} (valores ocultos)"
+    except CookieError:
+        cookies_detail = "IG_COOKIES_FILE configurado, mas arquivo não encontrado"
+
+    openai_w = os.environ.get("OPENAI_WHISPER_MODEL") or DEFAULT_OPENAI_MODEL
+    openai_c = os.environ.get("OPENAI_CHAT_MODEL") or DEFAULT_OPENAI_CHAT_MODEL
+    groq_w = os.environ.get("GROQ_WHISPER_MODEL") or DEFAULT_GROQ_MODEL
+    groq_c = os.environ.get("GROQ_CHAT_MODEL") or DEFAULT_GROQ_CHAT_MODEL
+    local_m = os.environ.get("LOCAL_WHISPER_MODEL") or DEFAULT_LOCAL_MODEL
+
     return [
         CheckResult(
             name="Python",
@@ -72,6 +96,13 @@ def collect_checks() -> list[CheckResult]:
             ok=ffmpeg_available(),
             detail=shutil.which("ffmpeg") or "não encontrado",
             install="sudo apt-get update && sudo apt-get install -y ffmpeg",
+        ),
+        CheckResult(
+            name="ffprobe",
+            ok=ffprobe_path is not None,
+            detail=ffprobe_path or "não encontrado (recomendado para duração exata)",
+            install="sudo apt-get update && sudo apt-get install -y ffmpeg",
+            optional=True,
         ),
         CheckResult(
             name="yt-dlp",
@@ -87,23 +118,41 @@ def collect_checks() -> list[CheckResult]:
             optional=True,
         ),
         CheckResult(
+            name="Cookies",
+            ok=cookies_ok,
+            detail=cookies_detail,
+            optional=True,
+        ),
+        CheckResult(
             name="Provedor Groq",
             ok=groq,
-            detail="GROQ_API_KEY definida" if groq else "GROQ_API_KEY ausente",
+            detail=(
+                f"GROQ_API_KEY definida (whisper={groq_w}, chat={groq_c})"
+                if groq
+                else "GROQ_API_KEY ausente"
+            ),
             install="export GROQ_API_KEY=sua_chave",
             optional=True,
         ),
         CheckResult(
             name="Provedor OpenAI",
             ok=openai,
-            detail="OPENAI_API_KEY definida" if openai else "OPENAI_API_KEY ausente",
+            detail=(
+                f"OPENAI_API_KEY definida (whisper={openai_w}, chat={openai_c})"
+                if openai
+                else "OPENAI_API_KEY ausente"
+            ),
             install="export OPENAI_API_KEY=sua_chave",
             optional=True,
         ),
         CheckResult(
             name="Provedor local",
             ok=local,
-            detail="faster-whisper instalado" if local else "faster-whisper não instalado",
+            detail=(
+                f"faster-whisper instalado (model={local_m})"
+                if local
+                else "faster-whisper não instalado"
+            ),
             install="pip install faster-whisper",
             optional=True,
         ),
