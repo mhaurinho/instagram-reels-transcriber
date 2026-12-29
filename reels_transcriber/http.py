@@ -14,6 +14,7 @@ from urllib.request import Request, urlopen
 RETRYABLE_STATUS_CODES = {429, 502, 503, 504}
 DEFAULT_MAX_RETRIES = 2
 DEFAULT_RETRY_BACKOFF = 0.5
+MAX_RETRY_AFTER_SEC = 30.0
 
 
 class HttpError(RuntimeError):
@@ -23,6 +24,20 @@ class HttpError(RuntimeError):
         self.body = body
 
 
+def _retry_delay_seconds(exc: HTTPError, default_delay: float) -> float:
+    headers = getattr(exc, "headers", None)
+    if headers is not None and hasattr(headers, "get"):
+        raw = headers.get("Retry-After")
+        if raw is not None:
+            try:
+                parsed = float(str(raw).strip())
+                if parsed >= 0:
+                    return min(parsed, MAX_RETRY_AFTER_SEC)
+            except ValueError:
+                pass
+    return default_delay
+
+
 def _open_with_retry(
     request: Request,
     *,
@@ -30,8 +45,9 @@ def _open_with_retry(
     timeout: int,
     max_retries: int = DEFAULT_MAX_RETRIES,
     backoff: float = DEFAULT_RETRY_BACKOFF,
-    sleep_fn: Callable[[float], None] = time.sleep,
+    sleep_fn: Callable[[float], None] | None = None,
 ) -> bytes:
+    sleep = sleep_fn if sleep_fn is not None else time.sleep
     attempts = max(1, int(max_retries) + 1)
     last_exc: HttpError | None = None
     for attempt in range(attempts):
@@ -47,7 +63,7 @@ def _open_with_retry(
             )
             last_exc = err
             if exc.code in RETRYABLE_STATUS_CODES and attempt < attempts - 1:
-                sleep_fn(backoff * (2**attempt))
+                sleep(_retry_delay_seconds(exc, backoff * (2**attempt)))
                 continue
             raise err from exc
         except (URLError, TimeoutError, ConnectionResetError, http.client.HTTPException, OSError) as exc:
@@ -55,7 +71,7 @@ def _open_with_retry(
             err = HttpError(f"Falha de rede em {url}: {reason}")
             last_exc = err
             if attempt < attempts - 1:
-                sleep_fn(backoff * (2**attempt))
+                sleep(backoff * (2**attempt))
                 continue
             raise err from exc
     assert last_exc is not None
@@ -136,10 +152,11 @@ def encode_multipart(
             chunks.append(str(item).encode("utf-8"))
             chunks.append(b"\r\n")
     for name, (filename, content, mime) in files.items():
+        safe_name = str(filename).replace("\r", "").replace("\n", "").replace('"', "_")
         chunks.append(f"--{boundary}\r\n".encode("utf-8"))
         chunks.append(
             (
-                f'Content-Disposition: form-data; name="{name}"; filename="{filename}"\r\n'
+                f'Content-Disposition: form-data; name="{name}"; filename="{safe_name}"\r\n'
                 f"Content-Type: {mime}\r\n\r\n"
             ).encode("utf-8")
         )

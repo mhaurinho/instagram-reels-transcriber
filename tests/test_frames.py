@@ -43,7 +43,8 @@ def test_extract_frames_invokes_ffmpeg(monkeypatch, tmp_path: Path):
     dest = tmp_path / "frames"
     calls = []
 
-    def fake_run(command, check=False, capture_output=True, text=True):
+    def fake_run(command, check=False, capture_output=True, text=True, timeout=None):
+        assert timeout == 60
         calls.append(command)
         output = Path(command[-1])
         output.write_bytes(b"jpg")

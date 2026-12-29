@@ -205,7 +205,6 @@ def _as_int(value: Any) -> int | None:
 def _friendly_profile_error(username: str, error: Any) -> str:
     text = str(error)
     lowered = text.lower()
-    hint = ""
     if "private" in lowered or "privad" in lowered:
         return (
             f"O perfil @{username} é privado. Só dá para ler com cookies de uma conta "
@@ -218,4 +217,4 @@ def _friendly_profile_error(username: str, error: Any) -> str:
             "Use cookies de uma conta secundária com --cookies ou IG_COOKIES_FILE, "
             "ou passe as URLs dos Reels diretamente."
         )
-    return f"Falha ao ler o perfil @{username}: {text}.{hint}"
+    return f"Falha ao ler o perfil @{username}: {text}."

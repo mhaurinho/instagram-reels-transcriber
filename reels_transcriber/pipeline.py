@@ -422,6 +422,7 @@ def _stage_download_and_comments(
                 if fetch_comments_fn is fetch_reel_comments:
                     comment_kwargs["fetch_replies"] = config.fetch_replies
                     comment_kwargs["max_replies_per_comment"] = config.max_replies_per_comment
+                    comment_kwargs["on_warning"] = log
                 comments = list(fetch_comments_fn(metadata.shortcode, **comment_kwargs))
             except Exception as exc:
                 # Comentários são um extra: login/rate-limit não pode derrubar o Reel.

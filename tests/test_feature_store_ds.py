@@ -192,6 +192,7 @@ def test_sqlite_migration_and_export_datasets(tmp_path: Path):
             transcript="fala rapida aqui",
             provider="openai",
             model="gpt-transcribe",
+            transcribed_at="2026-12-20T00:00:00Z",
             comments=comments,
             analytics=analytics,
         )
@@ -235,7 +236,7 @@ def test_sqlite_migration_and_export_datasets(tmp_path: Path):
         transcript="fala rapida aqui",
         provider="openai",
         model="gpt-transcribe",
-        transcribed_at="2026-12-28T23:59:59Z",
+        transcribed_at="2026-12-21T00:00:00Z",
         comments=[ReelComment(text="Atualizado!", author="u3", likes=2, intent="praise", is_ironic=False)],
         analytics={"sentiment": {"overall_label": "positive", "average_score": 1.0}},
     )
