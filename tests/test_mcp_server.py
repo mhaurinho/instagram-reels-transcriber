@@ -28,7 +28,7 @@ def test_mcp_initialize_ping_and_tools_list() -> None:
     tools_resp = handle_request({"jsonrpc": "2.0", "id": 3, "method": "tools/list"})
     assert tools_resp is not None
     names = {t["name"] for t in tools_resp["result"]["tools"]}
-    assert names == {"doctor", "transcribe_reel", "list_reels", "get_sna_report", "export_artifacts"}
+    assert names == {"doctor", "transcribe_reel", "list_reels", "get_reel_detail", "get_sna_report", "export_artifacts"}
 
     unknown = handle_request({"jsonrpc": "2.0", "id": 4, "method": "no/such"})
     assert unknown is not None and unknown["error"]["code"] == -32601
@@ -78,6 +78,29 @@ def test_mcp_db_tools_and_error_handling(tmp_path: Path) -> None:
     assert payload["count"] == 1
     assert payload["reels"][0]["shortcode"] == "MCP01"
 
+    detail = handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 111,
+            "method": "tools/call",
+            "params": {"name": "get_reel_detail", "arguments": {"output_dir": str(tmp_path), "shortcode": "MCP01"}},
+        }
+    )
+    assert detail is not None and detail["result"]["isError"] is False
+    detail_data = json.loads(detail["result"]["content"][0]["text"])
+    assert detail_data["transcript"] == "hello world"
+    assert detail_data["top_comments"][0]["author"] == "viewer_1"
+
+    missing_detail = handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 112,
+            "method": "tools/call",
+            "params": {"name": "get_reel_detail", "arguments": {"output_dir": str(tmp_path), "shortcode": "NOPE"}},
+        }
+    )
+    assert missing_detail is not None and missing_detail["result"]["isError"] is True
+
     sna_resp = handle_request(
         {
             "jsonrpc": "2.0",
@@ -126,4 +149,4 @@ def test_mcp_stdio_subprocess_roundtrip() -> None:
     assert len(lines) == 2
     assert lines[0]["id"] == 1
     assert lines[1]["id"] == 2
-    assert len(lines[1]["result"]["tools"]) == 5
+    assert len(lines[1]["result"]["tools"]) == 6
