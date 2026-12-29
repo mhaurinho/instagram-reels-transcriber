@@ -384,7 +384,7 @@ Weekly cron example (Monday, 9:00):
 
 ### MCP Server (Claude Desktop / Cursor / Antigravity)
 
-Run the dependency-free JSON-RPC 2.0 stdio server exposing `doctor`, `transcribe_reel`, `list_reels`, `get_sna_report`, and `export_artifacts`:
+Run the dependency-free JSON-RPC 2.0 stdio server exposing `doctor`, `transcribe_reel`, `list_reels`, `get_reel_detail`, `get_sna_report`, and `export_artifacts`:
 
 ```json
 {

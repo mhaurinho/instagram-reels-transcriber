@@ -13,7 +13,7 @@ from .doctor import run_doctor
 from .envfile import load_dotenv
 from .pipeline import PipelineConfig, collect_targets, run_pipeline
 from .sna import compute_sna_report, export_sna
-from .store import connect_db, default_db_path, export_datasets
+from .store import LATEST_COMMENTS_SQL, connect_db, default_db_path, export_datasets
 
 MCP_PROTOCOL_VERSION = "2024-11-05"
 
@@ -56,6 +56,20 @@ TOOLS: list[dict[str, Any]] = [
                 "output_dir": {"type": "string", "default": "output"},
                 "author": {"type": "string", "description": "Optional creator @handle filter."},
                 "limit": {"type": "integer", "default": 20},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "get_reel_detail",
+        "description": "Read full caption, transcript, measured pacing, stats, intent counts, and top latest comments for a single shortcode from reels.db.",
+        "inputSchema": {
+            "type": "object",
+            "required": ["shortcode"],
+            "properties": {
+                "shortcode": {"type": "string", "description": "Instagram Reel shortcode."},
+                "output_dir": {"type": "string", "default": "output"},
+                "max_comments": {"type": "integer", "default": 15},
             },
             "additionalProperties": False,
         },
@@ -174,6 +188,69 @@ def _call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         with connect_db(db_path) as conn:
             rows = [dict(row) for row in conn.execute(sql, params)]
         return _text_result({"db_path": str(db_path), "count": len(rows), "reels": rows})
+
+    if name == "get_reel_detail":
+        shortcode = str(arguments.get("shortcode") or "").strip()
+        if not shortcode:
+            return _text_result("Missing required argument: shortcode", is_error=True)
+        max_comments = max(1, min(100, int(arguments.get("max_comments") or 15)))
+        with connect_db(db_path) as conn:
+            row = conn.execute("SELECT * FROM reels WHERE shortcode = ?", (shortcode,)).fetchone()
+            if row is None:
+                return _text_result(f"Reel not found in {db_path}: {shortcode}", is_error=True)
+            reel_dict = dict(row)
+            comments = sorted(
+                (dict(c) for c in conn.execute(LATEST_COMMENTS_SQL) if c["shortcode"] == shortcode),
+                key=lambda c: (-(c.get("likes") or 0), c.get("id") or 0),
+            )[:max_comments]
+        try:
+            intent_counts = json.loads(reel_dict.get("intent_counts_json") or "{}")
+        except (TypeError, json.JSONDecodeError):
+            intent_counts = {}
+        return _text_result(
+            {
+                "shortcode": reel_dict["shortcode"],
+                "author": reel_dict.get("author"),
+                "url": reel_dict.get("url"),
+                "published_at": reel_dict.get("published_at"),
+                "language": reel_dict.get("language"),
+                "duration": reel_dict.get("duration"),
+                "likes": reel_dict.get("latest_likes"),
+                "comment_count": reel_dict.get("latest_comments"),
+                "views": reel_dict.get("latest_views"),
+                "caption": reel_dict.get("caption"),
+                "transcript": reel_dict.get("transcript"),
+                "pacing": {
+                    "scene_cuts": reel_dict.get("scene_cuts"),
+                    "cuts_per_min": reel_dict.get("cuts_per_min"),
+                    "first_cut_sec": reel_dict.get("first_cut_sec"),
+                    "leading_silence_sec": reel_dict.get("leading_silence_sec"),
+                    "wpm": reel_dict.get("wpm"),
+                },
+                "stats": {
+                    "controversy_score": reel_dict.get("controversy_score"),
+                    "comment_to_like_ratio": reel_dict.get("comment_to_like_ratio"),
+                    "sentiment_label": reel_dict.get("sentiment_label"),
+                    "sentiment_score": reel_dict.get("sentiment_score"),
+                    "sentiment_entropy": reel_dict.get("sentiment_entropy"),
+                    "unique_commenter_ratio": reel_dict.get("unique_commenter_ratio"),
+                },
+                "intent_counts": intent_counts,
+                "top_comments": [
+                    {
+                        "author": c.get("author"),
+                        "likes": c.get("likes"),
+                        "is_reply": bool(c.get("is_reply")),
+                        "parent_author": c.get("parent_author"),
+                        "sentiment_label": c.get("sentiment_label"),
+                        "intent": c.get("intent"),
+                        "is_ironic": bool(c["is_ironic"]) if c.get("is_ironic") is not None else None,
+                        "text": c.get("text"),
+                    }
+                    for c in comments
+                ],
+            }
+        )
 
     if name == "get_sna_report":
         top_n = max(1, min(100, int(arguments.get("top_n") or 15)))

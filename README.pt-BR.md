@@ -321,7 +321,7 @@ Exemplo de cron semanal (segunda, 9h):
 
 ### Servidor MCP (Claude Desktop / Cursor / Antigravity)
 
-Servidor stdio JSON-RPC 2.0 sem dependências extras expondo `doctor`, `transcribe_reel`, `list_reels`, `get_sna_report` e `export_artifacts`:
+Servidor stdio JSON-RPC 2.0 sem dependências extras expondo `doctor`, `transcribe_reel`, `list_reels`, `get_reel_detail`, `get_sna_report` e `export_artifacts`:
 
 ```json
 {
